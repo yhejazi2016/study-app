@@ -77,4 +77,9 @@ void main() {
     expect(r.set.cards.length, 1);
     expect(r.set.map, isNotNull);
   });
+
+  test('instructions number the pages of a cut file as in the original', () {
+    expect(buildPrompt(const PromptOptions(), firstPage: 41), contains('أول صفحة في الملف المرفق رقمها 41'));
+    expect(buildPrompt(const PromptOptions()), isNot(contains('الملف المرفق رقمها')));
+  });
 }
