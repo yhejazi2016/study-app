@@ -59,21 +59,73 @@ void showMessage(BuildContext context, String text) => ScaffoldMessenger.of(cont
   ..showSnackBar(SnackBar(content: Text(text)));
 
 final _arabic = RegExp(r'[\u0600-\u06FF]');
+final _arabicWord = RegExp(r'[\u0620-\u064A]+');
+final _latinWord = RegExp('[A-Za-z]+');
+final _letter = RegExp(r'[A-Za-z\u0620-\u064A]');
 
-/// Text with no Arabic letters, such as an English question or a formula,
-/// is laid out left to right.
-TextDirection textDirectionOf(String text) => _arabic.hasMatch(text) ? TextDirection.rtl : TextDirection.ltr;
+/// The direction [text] is read in. An Arabic sentence may start with a foreign
+/// word and an English one may quote an Arabic word, so when both are there the
+/// first letter decides if it is Arabic, then the text it belongs to ([like], such
+/// as the question of an option), then the larger number of words.
+TextDirection textDirectionOf(String text, {String? like}) {
+  if (!_arabic.hasMatch(text)) return TextDirection.ltr;
+  final first = _letter.firstMatch(text)?[0];
+  if (first == null || _arabic.hasMatch(first)) return TextDirection.rtl;
+  if (like != null && _letter.hasMatch(like)) return textDirectionOf(like);
+  return _arabicWord.allMatches(text).length >= _latinWord.allMatches(text).length
+      ? TextDirection.rtl
+      : TextDirection.ltr;
+}
 
-/// A question, option or card in its own direction.
+/// [text] ready to be laid out in its own direction.
+String studyProse(String text, {String? like}) =>
+    textDirectionOf(text, like: like) == TextDirection.rtl ? bidiProse(text) : text;
+
+/// A question, option or card in its own direction. A number or a sign alone
+/// is placed like the text it belongs to, given in [like]. Lines of code under
+/// an Arabic question keep their own direction.
 class StudyText extends StatelessWidget {
   final String text;
+  final String? like;
   final TextStyle? style;
   final TextAlign? align;
-  const StudyText(this.text, {super.key, this.style, this.align});
+  const StudyText(this.text, {super.key, this.like, this.style, this.align});
 
   @override
-  Widget build(BuildContext context) =>
-      Text(bidiProse(text), style: style, textAlign: align, textDirection: textDirectionOf(text));
+  Widget build(BuildContext context) {
+    final parts = <String>[];
+    TextDirection? last;
+    for (final line in text.split('\n')) {
+      final direction = _letter.hasMatch(line) ? textDirectionOf(line, like: like ?? text) : last;
+      if (parts.isNotEmpty && direction == last) {
+        parts.last += '\n$line';
+      } else {
+        parts.add(line);
+      }
+      last = direction;
+    }
+    if (parts.length == 1) return _part(context, text);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final p in parts) _part(context, p)],
+    );
+  }
+
+  Widget _part(BuildContext context, String part) {
+    final direction = textDirectionOf(part, like: like);
+    final beside = like != null && _letter.hasMatch(like!)
+        ? textDirectionOf(like!)
+        : _letter.hasMatch(part)
+        ? direction
+        : Directionality.of(context);
+    return Text(
+      studyProse(part, like: like),
+      style: style,
+      textAlign: align ?? (beside == TextDirection.rtl ? TextAlign.right : TextAlign.left),
+      textDirection: direction,
+    );
+  }
 }
 
 final _proseRun = RegExp(r'[^\u0600-\u06FF\s][^\u0600-\u06FF\n]*[^\u0600-\u06FF\s]|[^\u0600-\u06FF\s]');

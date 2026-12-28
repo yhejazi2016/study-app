@@ -42,7 +42,7 @@ class _CardsScreenState extends State<CardsScreen> {
     final total = widget.items.length;
     if (_queue.isEmpty) {
       return Scaffold(
-        appBar: AppBar(title: Text(bidiProse(widget.title))),
+        appBar: AppBar(title: StudyText(widget.title)),
         body: EmptyState(
           Icons.celebration_outlined,
           'أنهيت البطاقات كلها ($total)\nعرفت ${total - _missed.length} من أول مرة. '
@@ -54,7 +54,7 @@ class _CardsScreenState extends State<CardsScreen> {
     final card = _queue.first.card;
     return Scaffold(
       appBar: AppBar(
-        title: Text(bidiProse(widget.title)),
+        title: StudyText(widget.title),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: LinearProgressIndicator(value: _seen / total, minHeight: 4),
@@ -93,6 +93,7 @@ class _CardsScreenState extends State<CardsScreen> {
                                 children: [
                                   StudyText(
                                     _open ? card.back : card.front,
+                                    like: card.front,
                                     align: TextAlign.center,
                                     style: (_open ? theme.textTheme.titleLarge : theme.textTheme.headlineSmall)
                                         ?.copyWith(height: 1.6),

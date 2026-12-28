@@ -74,8 +74,11 @@ class _MapScreenState extends State<MapScreen> {
               n.label,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(color: color, fontWeight: FontWeight.bold),
             ),
-            if (n.note != null) ...[const SizedBox(height: 8), StudyText(n.note!, style: const TextStyle(height: 1.6))],
-            for (final c in n.children) Text('• ${bidiProse(c.label)}', style: const TextStyle(height: 1.8)),
+            if (n.note != null) ...[
+              const SizedBox(height: 8),
+              StudyText(n.note!, like: n.label, style: const TextStyle(height: 1.6)),
+            ],
+            for (final c in n.children) StudyText('• ${c.label}', like: n.label, style: const TextStyle(height: 1.8)),
           ],
         ),
       ),
@@ -85,7 +88,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(bidiProse(widget.set.title)),
+      title: StudyText(widget.set.title),
       actions: [
         PopupMenuButton<bool>(
           tooltip: 'مشاركة أو حفظ كصورة',

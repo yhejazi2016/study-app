@@ -35,23 +35,27 @@ class _Row {
 }
 
 /// Lays a map out as a coloured summary: one framed row per main branch, read
-/// from right to left. It uses the same ideas as the map, so it costs no request.
+/// from right to left in Arabic. It uses the same ideas as the map, so it costs no request.
 class SummaryLayout {
   final double width;
+
+  /// An English map is the mirror image: headings on the left, read rightwards.
+  final bool mirrored;
   final _rows = <_Row>[];
   late final double _textRight;
   late final Size size;
 
   /// [from] and [to] pick some of the main branches, for one column of a picture.
-  SummaryLayout(MindNode root, this.width, TextScaler scaler, {int from = 0, int? to}) {
-    TextPainter paint(List<TextSpan> spans, double maxWidth, [TextAlign align = TextAlign.start]) => TextPainter(
+  SummaryLayout(MindNode root, this.width, TextScaler scaler, {int from = 0, int? to})
+    : mirrored = textDirectionOf(root.label) == TextDirection.ltr {
+    TextPainter paint(List<TextSpan> spans, double maxWidth, [TextAlign? align]) => TextPainter(
       text: TextSpan(children: spans),
-      textDirection: TextDirection.rtl,
-      textAlign: align,
+      textDirection: textDirectionOf(spans.first.text!, like: root.label),
+      textAlign: align ?? (mirrored ? TextAlign.left : TextAlign.right),
       textScaler: scaler,
     )..layout(maxWidth: maxWidth);
     TextSpan span(String s, double size, Color color, [FontWeight weight = FontWeight.normal]) => TextSpan(
-      text: bidiProse(s),
+      text: studyProse(s, like: root.label),
       style: TextStyle(fontFamily: appFont, fontSize: size, color: color, fontWeight: weight, height: 1.4),
     );
 
@@ -145,6 +149,7 @@ class SummaryLayout {
 
   /// The idea at [p] with its branch's colour, or null between rows.
   (MindNode, Color)? hit(Offset p) {
+    if (mirrored) p = Offset(width - p.dx, p.dy);
     for (final r in _rows) {
       if (!r.rect.contains(p)) continue;
       if (p.dx < _textRight + 4) {
@@ -157,7 +162,24 @@ class SummaryLayout {
     return null;
   }
 
+  /// Text stays readable in the mirror image.
+  void _text(Canvas canvas, TextPainter text, Offset at) {
+    if (!mirrored) return text.paint(canvas, at);
+    canvas
+      ..save()
+      ..translate(at.dx + text.width, at.dy)
+      ..scale(-1, 1);
+    text.paint(canvas, Offset.zero);
+    canvas.restore();
+  }
+
   void paint(Canvas canvas) {
+    canvas.save();
+    if (mirrored) {
+      canvas
+        ..translate(width, 0)
+        ..scale(-1, 1);
+    }
     for (final r in _rows) {
       final frame = RRect.fromRectAndRadius(r.rect, const Radius.circular(12));
       final fill = Paint()..color = r.color;
@@ -176,8 +198,10 @@ class SummaryLayout {
 
       final textH = r.label.height + (r.note?.height ?? 0);
       final top = r.chip.center.dy - textH / 2;
-      r.label.paint(canvas, Offset(r.chip.center.dx - r.label.width / 2, top));
-      r.note?.paint(canvas, Offset(r.chip.center.dx - r.note!.width / 2, top + r.label.height));
+      _text(canvas, r.label, Offset(r.chip.center.dx - r.label.width / 2, top));
+      if (r.note case final note?) {
+        _text(canvas, note, Offset(r.chip.center.dx - note.width / 2, top + r.label.height));
+      }
 
       if (r.lines.isEmpty) continue;
       final from = r.chip.centerLeft;
@@ -203,15 +227,16 @@ class SummaryLayout {
             );
         }
         canvas.drawCircle(Offset(x - 5, l.anchor), l.depth == 0 ? 3.5 : 2.2, fill);
-        l.text.paint(canvas, Offset(x - _dotSpace - l.text.width, l.top));
+        _text(canvas, l.text, Offset(x - _dotSpace - l.text.width, l.top));
       }
       canvas.drawCircle(from, 6, fill);
     }
+    canvas.restore();
   }
 }
 
-/// The summary for a picture. Long ones are set in two to four columns, right to
-/// left, because one tall strip would be too narrow to read on a phone.
+/// The summary for a picture. Long ones are set in two to four columns, in
+/// reading order, because one tall strip would be too narrow to read on a phone.
 class SummaryColumns {
   static const _width = 720.0;
   final _columns = <SummaryLayout>[];
@@ -272,7 +297,7 @@ class SummaryColumns {
     for (var i = 0; i < _columns.length; i++) {
       canvas
         ..save()
-        ..translate(size.width - (i + 1) * _width, 0);
+        ..translate(_columns[i].mirrored ? i * _width : size.width - (i + 1) * _width, 0);
       _columns[i].paint(canvas);
       canvas.restore();
     }
@@ -338,9 +363,9 @@ class _SummaryViewState extends State<SummaryView> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      bidiProse(widget.map.title),
-                      textAlign: TextAlign.center,
+                    child: StudyText(
+                      widget.map.title,
+                      align: TextAlign.center,
                       style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold),
                     ),
@@ -348,9 +373,9 @@ class _SummaryViewState extends State<SummaryView> {
                   if (widget.map.map!.note != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                      child: Text(
-                        bidiProse(widget.map.map!.note!),
-                        textAlign: TextAlign.center,
+                      child: StudyText(
+                        widget.map.map!.note!,
+                        align: TextAlign.center,
                         style: const TextStyle(color: _grey, height: 1.5),
                       ),
                     ),

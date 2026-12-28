@@ -142,7 +142,7 @@ class _SetTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(bidiProse(set.title), style: Theme.of(context).textTheme.titleMedium),
+                StudyText(set.title, align: TextAlign.right, style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 Text(contents, style: Theme.of(context).textTheme.bodySmall),
                 if (ids.isNotEmpty) ...[
