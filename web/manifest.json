@@ -3,7 +3,7 @@
   "short_name": "ذاكِر",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#FFFFFF",
+  "background_color": "#F5FBF8",
   "theme_color": "#00796B",
   "description": "حوّل دروسك إلى أسئلة وبطاقات وخرائط ذهنية",
   "orientation": "portrait-primary",
