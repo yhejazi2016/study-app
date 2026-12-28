@@ -101,7 +101,8 @@ Rules:
 - Write in the language of the material, with its own terms, symbols and digits. Write formulas as plain text with Unicode signs (x², H₂O), never LaTeX or Markdown.
 - Every question must be clear on its own, without "in the text above" or "in the figure".
 - First choose what to cover, spread over all the pages. Then work only on what you chose, and never write more than the number asked for, however much the material holds.
-- If the material is itself a list of questions, choose the most useful ones that you can answer with certainty. Do not solve the others.
+- If the material is itself a list of questions, choose the most useful ones that you can answer with certainty. Do not solve the others. Keep the wording and the choices of a question you take, because rewording can change its answer.
+- A question never contains or gives away its own answer.
 - Before you write a question, work out its answer from the material and check it once. A wrong answer key harms the student more than a missing question.
 - title is a short name for the lesson.
 - If the material is unreadable or is not study material, return an empty title and empty lists.`;
@@ -172,11 +173,11 @@ export function nest(nodes: any[]): MapNode | null {
 }
 
 /** The model's JSON as a lesson, without anything a student could not answer. */
-export function toLesson(raw: any): Record<string, unknown> {
+export function toLesson(raw: any, count: number): Record<string, unknown> {
   const questions = (raw?.questions ?? []).filter(
     (q: any) => q.text?.trim() && q.options?.length === 4 && new Set(q.options.map((s: string) => s.trim())).size === 4,
-  );
-  const cards = (raw?.cards ?? []).filter((c: any) => c.front?.trim() && c.back?.trim());
+  ).slice(0, count);
+  const cards = (raw?.cards ?? []).filter((c: any) => c.front?.trim() && c.back?.trim()).slice(0, count);
   const map = nest(raw?.map ?? []);
   if (!questions.length && !cards.length && !map) {
     throw new ApiError(422, 'unreadable', 'لم أجد في هذه الصفحات درساً يمكن قراءته. جرّب صفحات أخرى أو صوراً أوضح');
