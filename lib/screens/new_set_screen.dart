@@ -1,7 +1,5 @@
-import 'dart:convert';
-
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart' show PdfPageView, PdfPasswordException;
@@ -41,6 +39,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
   _Source _source = _Source.pdf;
   LessonFile? _file;
   final _from = TextEditingController(), _to = TextEditingController();
+  final _pdfStep = GlobalKey();
   bool _copied = false, _busy = false;
   String? _error;
 
@@ -66,14 +65,24 @@ class _NewSetScreenState extends State<NewSetScreen> {
     try {
       final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['pdf']);
       if (f == null || !mounted) return;
+      await _loadPdf(f.name, await f.readAsBytes());
+    } catch (_) {
+      if (mounted) showMessage(context, 'تعذّر فتح الملف');
+    }
+  }
+
+  Future<void> _loadPdf(String name, Uint8List bytes) async {
+    try {
+      if (!mounted) return;
       setState(() => _busy = true);
-      final file = await LessonFile.open(f.name, await f.readAsBytes());
+      final file = await LessonFile.open(name, bytes);
       if (!mounted) {
         await file.dispose();
         return;
       }
       final old = _file;
       setState(() {
+        _source = _Source.pdf;
         _file = file;
         _copied = false;
         _from.text = '1';
@@ -184,14 +193,32 @@ class _NewSetScreenState extends State<NewSetScreen> {
     if (mounted) showMessage(context, 'اضغط مطولاً داخل المربع واختر «لصق»');
   }
 
-  Future<void> _openFile() async {
+  /// Opens a lesson a classmate saved as a file. Students also pick their own
+  /// PDF here, so that goes to the step made for it.
+  Future<void> _openShared() async {
     try {
       final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['txt', 'json']);
       if (f == null) return;
-      _reply.text = utf8.decode(await f.readAsBytes(), allowMalformed: true);
+      final bytes = await f.readAsBytes();
+      if (!mounted) return;
+      if (isPdf(bytes)) {
+        await _loadPdf(f.name, bytes);
+        final step = _pdfStep.currentContext;
+        if (_file != null && step != null && step.mounted) {
+          await Scrollable.ensureVisible(step, duration: const Duration(milliseconds: 300));
+        }
+        if (_file != null && mounted) showMessage(context, 'هذا ملف درس، فحدد صفحاته ثم أرسلها إلى المساعد');
+        return;
+      }
+      final text = readText(bytes);
+      if (text == null) {
+        showMessage(context, 'هذا ليس درساً من زميل. ملف الزميل ينتهي بـ txt');
+        return;
+      }
+      _reply.text = text;
       await _create();
     } catch (_) {
-      if (mounted) setState(() => _error = 'تعذّر فتح الملف');
+      if (mounted) showMessage(context, 'تعذّر فتح الملف');
     }
   }
 
@@ -203,6 +230,10 @@ class _NewSetScreenState extends State<NewSetScreen> {
       return;
     }
     try {
+      if (text.trimLeft().startsWith('%PDF-')) {
+        _reply.clear();
+        throw const ReplyError('هذا محتوى ملف PDF، لا رد المساعد. اختر الملف من الخطوة 2');
+      }
       if (text.contains('أنت معلّم خبير')) {
         throw const ReplyError('هذه هي التعليمات نفسها. أرسلها إلى المساعد، ثم الصق رده هنا');
       }
@@ -316,7 +347,8 @@ class _NewSetScreenState extends State<NewSetScreen> {
 
   static const _spinner = SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
 
-  Widget _step(int n, String title, List<Widget> children) => Card(
+  Widget _step(int n, String title, List<Widget> children, {Key? key}) => Card(
+    key: key,
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -343,7 +375,14 @@ class _NewSetScreenState extends State<NewSetScreen> {
     final copyIcon = Icon(_copied ? Icons.check : Icons.copy);
     final copyLabel = Text(_copied ? 'نُسخت، اضغط لنسخها من جديد' : 'نسخ التعليمات');
     return Scaffold(
-      appBar: AppBar(title: const Text('درس جديد')),
+      appBar: AppBar(
+        title: const Text('درس جديد'),
+        actions: [
+          PopupMenuButton<void>(
+            itemBuilder: (_) => [PopupMenuItem(onTap: _openShared, child: const Text('فتح درس أرسله زميل (ملف txt)'))],
+          ),
+        ],
+      ),
       body: PageList(
         children: [
           _step(1, 'اختر ما تريد', [
@@ -461,7 +500,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
                 ],
               ),
             ],
-          ]),
+          ], key: _pdfStep),
           const SizedBox(height: 12),
           _step(3, 'الصق رد المساعد', [
             TextField(
@@ -483,11 +522,6 @@ class _NewSetScreenState extends State<NewSetScreen> {
               onPressed: _reply.text.trim().isEmpty ? _paste : _create,
               icon: Icon(_reply.text.trim().isEmpty ? Icons.content_paste : Icons.auto_awesome),
               label: Text(_reply.text.trim().isEmpty ? 'لصق الرد وإنشاء الدرس' : 'إنشاء الدرس'),
-            ),
-            TextButton.icon(
-              onPressed: _openFile,
-              icon: const Icon(Icons.folder_open),
-              label: const Text('أو افتح درساً جاهزاً أرسله زميل (ملف txt)'),
             ),
           ]),
           const SizedBox(height: 12),
