@@ -1,7 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pdfrx/pdfrx.dart' show PdfPageView, PdfPasswordException;
+import 'package:pdfrx/pdfrx.dart' show PdfPageView;
 
 import '../config.dart';
 import '../server.dart';
@@ -95,10 +95,8 @@ class _NewSetScreenState extends State<NewSetScreen> {
         _to.text = '${file.pageCount < maxGoodPages ? file.pageCount : maxGoodPages}';
       });
       await old?.dispose();
-    } on PdfPasswordException {
-      if (mounted) showMessage(context, 'هذا الملف محمي بكلمة مرور، فلا يمكن فتحه');
-    } catch (_) {
-      if (mounted) showMessage(context, 'تعذّر فتح الملف. تأكد أنه ملف PDF سليم');
+    } on FileError catch (e) {
+      if (mounted) showMessage(context, e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

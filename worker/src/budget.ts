@@ -94,6 +94,10 @@ export async function giveTurnBack(env: BudgetEnv, slots: Slot[]): Promise<void>
   }
 }
 
+/** For a request that cost money but gave the student nothing: only their own day's count. */
+export const giveDayBack = (env: BudgetEnv, slots: Slot[]) =>
+  giveTurnBack(env, slots.filter((s) => s.who.startsWith('d:')));
+
 export async function logLesson(
   env: BudgetEnv,
   row: { at: Date; kind: string; input: number; output: number; micro: number; result: string },
