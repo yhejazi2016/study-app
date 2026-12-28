@@ -181,7 +181,7 @@ async function lesson(req: Request, env: Env) {
       if (!(await reserve(env, month, worst))) throw new ApiError(429, 'budget', BUDGET_USED);
       reply = await write('disabled');
     }
-    return lessonIn(reply);
+    return lessonIn(reply, options.count);
   } catch (e) {
     // The student got nothing, so it is not one of their lessons for today. The
     // network's count stays: failures cost money too, and nobody may repeat them
@@ -192,9 +192,9 @@ async function lesson(req: Request, env: Env) {
   }
 }
 
-function lessonIn(reply: Message) {
+function lessonIn(reply: Message, count: number) {
   if (reply.stop_reason === 'max_tokens') throw new ApiError(422, 'large', 'الدرس أطول مما يمكن إعداده مرة واحدة. اختر صفحات أقل');
   if (reply.stop_reason !== 'end_turn') throw new ApiError(422, 'unreadable', 'لم يستطع الذكاء الاصطناعي إعداد هذا الدرس. جرّب صفحات أخرى');
   const text = reply.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-  return toLesson(JSON.parse(text));
+  return toLesson(JSON.parse(text), count);
 }

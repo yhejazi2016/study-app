@@ -184,6 +184,14 @@ test('takes photos and text', async () => {
   assert.equal((await ask({ files: [], text: 'درس '.repeat(20) })).status, 200);
 });
 
+test('never gives more than was asked for', async () => {
+  const many = <T>(one: T) => Array(13).fill(one);
+  model.lesson = { ...LESSON, questions: many(LESSON.questions[0]), cards: many(LESSON.cards[0]) };
+  const { body } = await ask();
+  assert.equal(body.questions.length, 10);
+  assert.equal(body.cards.length, 10);
+});
+
 test('says so when the pages hold no lesson', async () => {
   model.lesson = { title: '', questions: [], cards: [], map: [] };
   assert.equal((await ask()).body.code, 'unreadable');
