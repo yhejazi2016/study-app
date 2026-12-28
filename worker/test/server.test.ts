@@ -25,12 +25,12 @@ let db: ReturnType<typeof fakeDb>['db'];
 let env: Env;
 beforeEach(() => {
   Object.assign(model, {
-    inputTokens: 40_000, outputTokens: 10_000, stop: 'end_turn', lesson: LESSON, fail: 0, hangUp: false, delay: 0, requests: [],
+    inputTokens: 40_000, outputTokens: 10_000, stop: 'end_turn', thinksTooLong: false, lesson: LESSON, fail: 0, hangUp: false, delay: 0, requests: [],
   });
   const fake = fakeDb();
   db = fake.db;
   env = {
-    DB: fake.d1, ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: api.url, MODEL: 'claude-haiku-5-5', EFFORT: 'high',
+    DB: fake.d1, ANTHROPIC_API_KEY: 'test', ANTHROPIC_BASE_URL: api.url, MODEL: 'claude-haiku-5-5', EFFORT: 'medium',
     ALLOWED_ORIGINS: ORIGIN, MONTHLY_BUDGET_USD: '2', MAX_PER_DEVICE_PER_DAY: '5', MAX_PER_ADDRESS_PER_DAY: '10',
     MAX_PER_ADDRESS_PER_MONTH: '25', PRICE_INPUT: '0.10', PRICE_OUTPUT: '0.50',
   };
@@ -128,12 +128,34 @@ test('a failed request is free, an unknown outcome is not', async () => {
   assert.equal(spent(), 4200 + 12_000, 'the full reservation stays');
 });
 
-test('a lesson that was cut short or declined is still paid for', async () => {
+test('when thinking uses up the room, the lesson is written without it', async () => {
+  model.thinksTooLong = true;
+  const { status, body } = await ask();
+  assert.equal(status, 200);
+  assert.equal(body.title, 'الخلية');
+  assert.deepEqual(generations().map((r) => r.body.thinking.type), ['adaptive', 'disabled']);
+  // Both answers are paid for: 4,000 + 12,000 and 4,000 + 5,000.
+  assert.equal(spent(), 25_000);
+  assert.equal(turns(), 3, 'one lesson, one turn');
+});
+
+test('the second answer must fit the budget too', async () => {
+  model.thinksTooLong = true;
+  env.MONTHLY_BUDGET_USD = '0.03';
+  assert.equal((await ask()).body.code, 'budget');
+  assert.equal(generations().length, 1);
+  assert.equal(spent(), 16_000);
+});
+
+test('a lesson that failed is paid for, but is not one of the student\'s own', async () => {
   model.stop = 'max_tokens';
   assert.equal((await ask()).body.code, 'large');
+  assert.equal(generations().length, 2, 'tried twice, never more');
   model.stop = 'refusal';
   assert.equal((await ask()).body.code, 'unreadable');
-  assert.equal(spent(), 18_000);
+  assert.equal(spent(), 27_000);
+  const left = db.prepare("SELECT substr(who, 1, 1) AS who, SUM(n) AS n FROM usage GROUP BY 1 ORDER BY 1").all().map((r: any) => ({ ...r }));
+  assert.deepEqual(left, [{ who: 'a', n: 4 }, { who: 'd', n: 0 }], 'the network still counts it');
 });
 
 test('refuses long prompts, which cost five times more', async () => {

@@ -116,7 +116,7 @@ class _Entry extends StatelessWidget {
     child: Card(
       child: ListTile(
         leading: Icon(icon, color: theme.colorScheme.error),
-        title: StudyText(text, align: TextAlign.right),
+        title: StudyText(text),
         subtitle: Text([bidiProse(from), if (progress.streak > 0) 'بقيت إجابة صحيحة واحدة ليخرج'].join(' · ')),
       ),
     ),

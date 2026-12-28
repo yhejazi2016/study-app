@@ -6,12 +6,13 @@
 //   POST /lesson   form: device, options (JSON), and file[] or text  ->  the lesson
 
 import Anthropic from '@anthropic-ai/sdk';
-import type { MessageStreamParams } from '@anthropic-ai/sdk/resources/messages/messages';
+import type { Message, MessageStreamParams } from '@anthropic-ai/sdk/resources/messages/messages';
 
 import {
   type BudgetEnv,
   capMicro,
   costMicro,
+  giveDayBack,
   giveTurnBack,
   logLesson,
   monthOf,
@@ -35,7 +36,7 @@ export interface Env extends BudgetEnv {
 /** Above 100K tokens the price is five times higher. Counting is an estimate, so stop earlier. */
 const MAX_INPUT_TOKENS = 90_000;
 const COUNT_MARGIN = 1.05;
-/** Thinking and the lesson together. */
+/** Thinking and the lesson together. The longest lesson alone needs about half of it. */
 const MAX_OUTPUT_TOKENS = 24_000;
 
 const BUDGET_USED = 'انتهى رصيد الدروس لهذا الشهر. تستطيع إنشاء دروس جديدة من أول الشهر القادم.';
@@ -136,14 +137,13 @@ async function lesson(req: Request, env: Env) {
     output_config: { effort: env.EFFORT, format: { type: 'json_schema' as const, schema: schemaFor(options) } },
   };
 
-  let reserved = 0;
+  let worst = 0, paid = false;
   try {
     const { input_tokens } = await client.messages.countTokens(ask);
     const most = Math.ceil(input_tokens * COUNT_MARGIN);
     if (most > MAX_INPUT_TOKENS) throw new ApiError(413, 'large', 'هذه الصفحات كثيرة على درس واحد. اختر صفحات أقل');
-    const worst = costMicro(env, most, MAX_OUTPUT_TOKENS);
+    worst = costMicro(env, most, MAX_OUTPUT_TOKENS);
     if (!(await reserve(env, month, worst))) throw new ApiError(429, 'budget', BUDGET_USED);
-    reserved = worst;
   } catch (e) {
     await giveTurnBack(env, turn);
     if (e instanceof Anthropic.APIError && e.status === 400) {
@@ -153,23 +153,46 @@ async function lesson(req: Request, env: Env) {
     throw e;
   }
 
-  const params: MessageStreamParams = { ...ask, max_tokens: MAX_OUTPUT_TOKENS };
-  // Streamed only to keep the connection alive while a long lesson is written.
-  const reply = await client.messages.stream(params).finalMessage().catch(async (e) => {
-    // An answer with an error status is not billed. With no answer at all we
-    // cannot know, so the reservation stays.
-    if (e instanceof Anthropic.APIError && typeof e.status === 'number') {
-      await settle(env, month, reserved, 0);
-      await giveTurnBack(env, turn);
+  /** One paid answer. Its reservation must have been made. */
+  const write = async (thinking: 'adaptive' | 'disabled') => {
+    const params: MessageStreamParams = { ...ask, max_tokens: MAX_OUTPUT_TOKENS, thinking: { type: thinking } };
+    // Streamed only to keep the connection alive while a long lesson is written.
+    const reply = await client.messages.stream(params).finalMessage().catch(async (e) => {
+      // An answer with an error status is not billed. With no answer at all we
+      // cannot know, so the reservation stays.
+      if (e instanceof Anthropic.APIError && typeof e.status === 'number') await settle(env, month, worst, 0);
+      throw e;
+    });
+    const { input_tokens, output_tokens, output_tokens_details } = reply.usage;
+    const micro = costMicro(env, input_tokens, output_tokens);
+    await settle(env, month, worst, micro);
+    paid = true;
+    const result = thinking === 'disabled' ? `${reply.stop_reason}, no thinking` : String(reply.stop_reason);
+    await logLesson(env, { at: now, kind, input: input_tokens, output: output_tokens, micro, result });
+    console.log('lesson', result, 'output', output_tokens, 'thinking', output_tokens_details?.thinking_tokens);
+    return reply;
+  };
+
+  try {
+    let reply = await write('adaptive');
+    // Dense pages, such as a bank of hundreds of questions, can use up all the
+    // room on thinking. Without thinking the room is for the lesson alone.
+    if (reply.stop_reason === 'max_tokens') {
+      if (!(await reserve(env, month, worst))) throw new ApiError(429, 'budget', BUDGET_USED);
+      reply = await write('disabled');
     }
+    return lessonIn(reply);
+  } catch (e) {
+    // The student got nothing, so it is not one of their lessons for today. The
+    // network's count stays: failures cost money too, and nobody may repeat them
+    // without end.
+    if (e instanceof Anthropic.APIError && typeof e.status === 'number' && !paid) await giveTurnBack(env, turn);
+    else await giveDayBack(env, turn);
     throw e;
-  });
+  }
+}
 
-  const { input_tokens, output_tokens } = reply.usage;
-  const micro = costMicro(env, input_tokens, output_tokens);
-  await settle(env, month, reserved, micro);
-  await logLesson(env, { at: now, kind, input: input_tokens, output: output_tokens, micro, result: String(reply.stop_reason) });
-
+function lessonIn(reply: Message) {
   if (reply.stop_reason === 'max_tokens') throw new ApiError(422, 'large', 'الدرس أطول مما يمكن إعداده مرة واحدة. اختر صفحات أقل');
   if (reply.stop_reason !== 'end_turn') throw new ApiError(422, 'unreadable', 'لم يستطع الذكاء الاصطناعي إعداد هذا الدرس. جرّب صفحات أخرى');
   const text = reply.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

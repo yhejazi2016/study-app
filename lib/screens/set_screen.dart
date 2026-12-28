@@ -68,10 +68,14 @@ class SetScreen extends StatelessWidget {
       final set = Store.instance.find(id);
       if (set == null) return const Scaffold(body: SizedBox());
       final theme = Theme.of(context);
+      final mistakes = [
+        for (final m in Store.instance.mistakes)
+          if (m.set.id == set.id) m,
+      ];
       void go(Widget screen) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
       return Scaffold(
         appBar: AppBar(
-          title: Text(bidiProse(set.title)),
+          title: StudyText(set.title),
           actions: [
             IconButton(
               tooltip: 'مشاركة',
@@ -89,76 +93,108 @@ class SetScreen extends StatelessWidget {
         ),
         body: PageList(
           children: [
-            if (set.questions.isNotEmpty)
-              _Mode(Icons.quiz, 'اختبرني', questionsCount(set.questions.length), () => go(quizFor(set))),
+            if (set.questions.isNotEmpty) ...[
+              Text('ابدأ المذاكرة', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 10),
+              _Mode(
+                Icons.quiz,
+                'اختبرني',
+                '${questionsCount(set.questions.length)}. يظهر التصحيح والشرح بعد كل إجابة، وما تخطئ فيه يُحفظ لتعيده.',
+                () => go(quizFor(set)),
+                main: true,
+              ),
+            ],
+            if (mistakes.isNotEmpty)
+              _Mode(
+                Icons.replay,
+                'أعد أخطاءك في هذا الدرس',
+                '${questionsCount(mistakes.length)}. يخرج السؤال من أخطائك بعد إجابتين صحيحتين متتاليتين.',
+                () => go(QuizScreen(title: set.title, items: mistakes)),
+              ),
             if (set.cards.isNotEmpty)
               _Mode(
                 Icons.style,
                 'البطاقات',
-                cardsCount(set.cards.length),
+                '${cardsCount(set.cards.length)} لحفظ المصطلحات والأفكار',
                 () => go(CardsScreen(title: set.title, items: [for (final c in set.cards) (set: set, card: c)])),
               ),
             if (set.map != null)
-              _Mode(Icons.account_tree, 'الخريطة الذهنية', '${set.map!.count - 1} فكرة', () => go(MapScreen(set: set))),
-            if (set.questions.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text('راجع الأسئلة', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
-              Text(
-                'هذه الأسئلة من إعداد الذكاء الاصطناعي، فعدّل ما تراه خطأ أو احذفه.',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              for (final q in set.questions)
-                ExpansionTile(
-                  key: PageStorageKey(q.id),
-                  title: StudyText(q.text, align: TextAlign.right),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, o) in q.options.indexed)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          children: [
-                            Icon(
-                              i == q.answer ? Icons.check_circle : Icons.circle_outlined,
-                              size: 18,
-                              color: i == q.answer ? Colors.green.shade700 : theme.colorScheme.outline,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(child: StudyText(o, align: TextAlign.right)),
-                          ],
-                        ),
-                      ),
-                    if (q.explanation != null) ...[
-                      const SizedBox(height: 6),
-                      StudyText(q.explanation!, style: theme.textTheme.bodySmall?.copyWith(height: 1.6)),
-                    ],
-                    Row(
+              _Mode(Icons.account_tree, 'الخريطة الذهنية', 'الدرس كله في نظرة واحدة', () => go(MapScreen(set: set))),
+            if (set.questions.isNotEmpty)
+              ExpansionTile(
+                key: const PageStorageKey('review'),
+                shape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                leading: const Icon(Icons.edit_note),
+                title: const Text('الأسئلة وإجاباتها'),
+                subtitle: const Text('للمراجعة أو لتعديل سؤال أو حذفه'),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Text(
+                      'هذه الأسئلة من إعداد الذكاء الاصطناعي، فعدّل ما تراه خطأ أو احذفه.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  for (final q in set.questions)
+                    ExpansionTile(
+                      key: PageStorageKey(q.id),
+                      title: StudyText(q.text),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TextButton.icon(
-                          onPressed: () => editQuestion(context, set, q),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('تعديل'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () => Store.instance.update(
-                            set.copyWith(
-                              questions: [
-                                for (final x in set.questions)
-                                  if (x.id != q.id) x,
-                              ],
+                        for (final (i, o) in q.options.indexed)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Directionality(
+                              textDirection: textDirectionOf(q.text),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    i == q.answer ? Icons.check_circle : Icons.circle_outlined,
+                                    size: 18,
+                                    color: i == q.answer ? Colors.green.shade700 : theme.colorScheme.outline,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: StudyText(o, like: q.text)),
+                                ],
+                              ),
                             ),
                           ),
-                          icon: const Icon(Icons.delete_outline),
-                          label: const Text('حذف'),
+                        if (q.explanation != null) ...[
+                          const SizedBox(height: 6),
+                          StudyText(
+                            q.explanation!,
+                            like: q.text,
+                            style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
+                          ),
+                        ],
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => editQuestion(context, set, q),
+                              icon: const Icon(Icons.edit_outlined),
+                              label: const Text('تعديل'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => Store.instance.update(
+                                set.copyWith(
+                                  questions: [
+                                    for (final x in set.questions)
+                                      if (x.id != q.id) x,
+                                  ],
+                                ),
+                              ),
+                              icon: const Icon(Icons.delete_outline),
+                              label: const Text('حذف'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-            ],
+                ],
+              ),
           ],
         ),
       );
@@ -170,16 +206,23 @@ class _Mode extends StatelessWidget {
   final IconData icon;
   final String title, subtitle;
   final VoidCallback onTap;
-  const _Mode(this.icon, this.title, this.subtitle, this.onTap);
+
+  /// The one to start with.
+  final bool main;
+  const _Mode(this.icon, this.title, this.subtitle, this.onTap, {this.main = false});
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 10),
     child: Card(
       clipBehavior: Clip.antiAlias,
+      color: main ? Theme.of(context).colorScheme.primary : null,
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        leading: CircleAvatar(child: Icon(icon)),
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: main ? 14 : 6),
+        textColor: main ? Theme.of(context).colorScheme.onPrimary : null,
+        iconColor: main ? Theme.of(context).colorScheme.onPrimary : null,
+        titleTextStyle: main ? Theme.of(context).textTheme.titleLarge : null,
+        leading: CircleAvatar(child: Icon(icon, color: Theme.of(context).colorScheme.onPrimaryContainer)),
         title: Text(title),
         subtitle: Text(subtitle),
         trailing: const Icon(Icons.chevron_right),

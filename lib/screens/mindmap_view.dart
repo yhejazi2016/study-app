@@ -51,11 +51,14 @@ class MapOutline extends StatelessWidget {
                     TextSpan(
                       children: [
                         TextSpan(
-                          text: bidiProse(n.label),
+                          text: studyProse(n.label, like: root.label),
                           style: TextStyle(fontWeight: depth == 0 ? FontWeight.bold : FontWeight.w600, color: color),
                         ),
                         if (n.note != null)
-                          TextSpan(text: '\n${bidiProse(n.note!)}', style: const TextStyle(height: 1.5)),
+                          TextSpan(
+                            text: '\n${studyProse(n.note!, like: root.label)}',
+                            style: const TextStyle(height: 1.5),
+                          ),
                       ],
                     ),
                   ),
@@ -70,11 +73,14 @@ class MapOutline extends StatelessWidget {
       }
     }
 
-    rows.add(Text(bidiProse(root.label), style: Theme.of(context).textTheme.titleLarge));
+    rows.add(StudyText(root.label, style: Theme.of(context).textTheme.titleLarge));
     for (var i = 0; i < root.children.length; i++) {
       walk(root.children[i], 0, branchColors[i % branchColors.length]);
     }
-    return ListView(padding: const EdgeInsets.all(16), children: rows);
+    return Directionality(
+      textDirection: textDirectionOf(root.label),
+      child: ListView(padding: const EdgeInsets.all(16), children: rows),
+    );
   }
 }
 
@@ -115,7 +121,7 @@ class _Layout {
           : 170.0;
       final label = TextPainter(
         text: TextSpan(
-          text: bidiProse(n.label),
+          text: studyProse(n.label, like: root.label),
           style: TextStyle(
             fontFamily: appFont,
             fontSize: depth == 0
@@ -128,7 +134,7 @@ class _Layout {
             height: 1.3,
           ),
         ),
-        textDirection: TextDirection.rtl,
+        textDirection: textDirectionOf(n.label, like: root.label),
         textAlign: TextAlign.center,
         textScaler: scaler,
       )..layout(maxWidth: maxW);
@@ -136,7 +142,7 @@ class _Layout {
           ? null
           : (TextPainter(
               text: TextSpan(
-                text: bidiProse(n.note!),
+                text: studyProse(n.note!, like: root.label),
                 style: TextStyle(
                   fontFamily: appFont,
                   fontSize: 12,
@@ -144,7 +150,7 @@ class _Layout {
                   height: 1.35,
                 ),
               ),
-              textDirection: TextDirection.rtl,
+              textDirection: textDirectionOf(n.note!, like: root.label),
               textAlign: TextAlign.center,
               textScaler: scaler,
               maxLines: noteLines,
@@ -407,17 +413,17 @@ Future<Uint8List> renderMindMap(StudySet map, {String? subject, required Color p
 
   TextPainter text(String s, double size, Color color, [FontWeight weight = FontWeight.normal]) => TextPainter(
     text: TextSpan(
-      text: s,
+      text: studyProse(s),
       style: TextStyle(fontFamily: appFont, fontSize: size, color: color, fontWeight: weight, height: 1.35),
     ),
-    textDirection: TextDirection.rtl,
+    textDirection: textDirectionOf(s),
     textAlign: TextAlign.center,
   )..layout(maxWidth: width - 48);
 
-  final title = text(bidiProse(map.title), 26, primary, FontWeight.bold);
+  final title = text(map.title, 26, primary, FontWeight.bold);
   final under = subject == null ? null : text(subject, 16, const Color(0xFF616161));
   // The tree shows this note in its centre.
-  final intro = summary && map.map!.note != null ? text(bidiProse(map.map!.note!), 15, const Color(0xFF616161)) : null;
+  final intro = summary && map.map!.note != null ? text(map.map!.note!, 15, const Color(0xFF616161)) : null;
   final brand = text('$appName · $appTagline', 15, primary, FontWeight.bold);
   final note = text(
     summary

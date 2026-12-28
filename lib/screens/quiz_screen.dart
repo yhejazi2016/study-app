@@ -55,7 +55,7 @@ class _QuizScreenState extends State<QuizScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(_done ? bidiProse(widget.title) : 'السؤال ${_index + 1} من ${_items.length}'),
+      title: _done ? StudyText(widget.title) : Text('السؤال ${_index + 1} من ${_items.length}'),
       bottom: _done
           ? null
           : PreferredSize(
@@ -95,6 +95,8 @@ class _QuizScreenState extends State<QuizScreen> {
     final chosen = _chosen[_index];
     final theme = Theme.of(context);
     final right = chosen == q.answer;
+    final direction = textDirectionOf(q.text);
+    final letters = direction == TextDirection.rtl ? 'أبجدهو' : 'ABCDEF';
     return PageList(
       key: ValueKey(_index),
       children: [
@@ -103,17 +105,21 @@ class _QuizScreenState extends State<QuizScreen> {
         for (var o = 0; o < q.options.length; o++)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: _Option(
-              letter: o < 6 ? 'أبجدهو'[o] : '${o + 1}',
-              text: q.options[o],
-              state: chosen == null
-                  ? _OptionState.open
-                  : o == q.answer
-                  ? _OptionState.right
-                  : o == chosen
-                  ? _OptionState.wrong
-                  : _OptionState.idle,
-              onTap: () => _choose(o),
+            child: Directionality(
+              textDirection: direction,
+              child: _Option(
+                letter: o < 6 ? letters[o] : '${o + 1}',
+                text: q.options[o],
+                question: q.text,
+                state: chosen == null
+                    ? _OptionState.open
+                    : o == q.answer
+                    ? _OptionState.right
+                    : o == chosen
+                    ? _OptionState.wrong
+                    : _OptionState.idle,
+                onTap: () => _choose(o),
+              ),
             ),
           ),
         if (chosen != null) ...[
@@ -135,7 +141,7 @@ class _QuizScreenState extends State<QuizScreen> {
                 ),
                 if (q.explanation != null) ...[
                   const SizedBox(height: 8),
-                  StudyText(q.explanation!, style: const TextStyle(height: 1.6)),
+                  StudyText(q.explanation!, like: q.text, style: const TextStyle(height: 1.6)),
                 ],
                 if (q.page != null) ...[
                   const SizedBox(height: 8),
@@ -192,10 +198,16 @@ class _QuizScreenState extends State<QuizScreen> {
 enum _OptionState { open, idle, right, wrong }
 
 class _Option extends StatelessWidget {
-  final String letter, text;
+  final String letter, text, question;
   final _OptionState state;
   final VoidCallback onTap;
-  const _Option({required this.letter, required this.text, required this.state, required this.onTap});
+  const _Option({
+    required this.letter,
+    required this.text,
+    required this.question,
+    required this.state,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +239,7 @@ class _Option extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: StudyText(text, align: TextAlign.right, style: const TextStyle(fontSize: 17)),
+                child: StudyText(text, like: question, style: const TextStyle(fontSize: 17)),
               ),
             ],
           ),

@@ -20,8 +20,9 @@ MAX_PER_DEVICE_PER_DAY = "5"
 MAX_PER_ADDRESS_PER_DAY = "10"
 MAX_PER_ADDRESS_PER_MONTH = "25"
 MODEL = "claude-haiku-5-5"
-# low, medium or high: how much the model thinks before it writes.
-EFFORT = "high"
+# low, medium or high: how much the model thinks before it writes. At high, 20
+# dense pages can use up the whole answer on thinking.
+EFFORT = "medium"
 # US dollars per million tokens for MODEL. Change them together with it, or the
 # budget is counted wrongly. This is the rate for prompts up to 100K tokens;
 # longer ones cost five times as much and are refused (MAX_INPUT_TOKENS).

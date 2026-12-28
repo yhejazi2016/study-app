@@ -19,6 +19,8 @@ export interface FakeModel {
   inputTokens: number;
   outputTokens: number;
   stop: string;
+  /** Run out of room whenever thinking is on. */
+  thinksTooLong: boolean;
   lesson: unknown;
   /** Answer the generation request with this status instead. */
   fail: number;
@@ -35,7 +37,9 @@ export async function fakeApi(model: FakeModel) {
     req.on('data', (d) => (raw += d));
     req.on('end', async () => {
       const path = req.url!.split('?')[0];
-      model.requests.push({ path, body: JSON.parse(raw) });
+      const body = JSON.parse(raw);
+      model.requests.push({ path, body });
+      const cut = model.thinksTooLong && body.thinking?.type !== 'disabled';
       if (path.endsWith('/count_tokens')) {
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify({ input_tokens: model.inputTokens }));
@@ -58,7 +62,7 @@ export async function fakeApi(model: FakeModel) {
       send({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
       send({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify(model.lesson) } });
       send({ type: 'content_block_stop', index: 0 });
-      send({ type: 'message_delta', delta: { stop_reason: model.stop, stop_sequence: null }, usage: { output_tokens: model.outputTokens } });
+      send({ type: 'message_delta', delta: { stop_reason: cut ? 'max_tokens' : model.stop, stop_sequence: null }, usage: { output_tokens: cut ? body.max_tokens : model.outputTokens } });
       send({ type: 'message_stop' });
       res.end();
     });

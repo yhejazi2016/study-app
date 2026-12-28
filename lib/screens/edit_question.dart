@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../store.dart';
+import '../ui.dart';
 
-/// Lets the student correct a question the assistant got wrong.
+/// Lets the student correct a question the model got wrong.
 Future<void> editQuestion(BuildContext context, StudySet set, Question q) =>
     showDialog<void>(context: context, builder: (_) => _EditQuestion(set, q));
 
@@ -28,6 +29,10 @@ class _EditQuestionState extends State<_EditQuestion> {
     }
     super.dispose();
   }
+
+  /// Each field follows the language typed in it, and an empty one the question.
+  TextDirection _direction(TextEditingController c) =>
+      textDirectionOf(c.text.trim().isEmpty ? _text.text : c.text, like: _text.text);
 
   bool get _valid => [_text, ..._options].every((c) => c.text.trim().isNotEmpty);
 
@@ -64,6 +69,7 @@ class _EditQuestionState extends State<_EditQuestion> {
             children: [
               TextField(
                 controller: _text,
+                textDirection: _direction(_text),
                 maxLines: null,
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: 'السؤال'),
@@ -75,14 +81,21 @@ class _EditQuestionState extends State<_EditQuestion> {
                   children: [
                     Radio<int>(value: i),
                     Expanded(
-                      child: TextField(controller: c, maxLines: null, onChanged: (_) => setState(() {})),
+                      child: TextField(
+                        controller: c,
+                        textDirection: _direction(c),
+                        maxLines: null,
+                        onChanged: (_) => setState(() {}),
+                      ),
                     ),
                   ],
                 ),
               const SizedBox(height: 8),
               TextField(
                 controller: _explanation,
+                textDirection: _direction(_explanation),
                 maxLines: null,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(labelText: 'الشرح'),
               ),
             ],
