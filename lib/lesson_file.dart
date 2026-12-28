@@ -1,9 +1,27 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:pdfrx/pdfrx.dart';
 
 /// Pages in one request beyond which a free assistant tends to skim.
 const maxGoodPages = 20;
+
+/// Whether [bytes] are a PDF, whatever the file is called. Readers accept a
+/// little junk before the header.
+bool isPdf(Uint8List bytes) {
+  final start = bytes.length < 1024 ? bytes : Uint8List.sublistView(bytes, 0, 1024);
+  return latin1.decode(start).contains('%PDF-');
+}
+
+/// The text in [bytes], or null for a picture, a Word file and the like.
+String? readText(Uint8List bytes) {
+  if (bytes.contains(0)) return null;
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return null;
+  }
+}
 
 /// A PDF the student opened. It is read and cut on their own device; nothing
 /// is uploaded.
