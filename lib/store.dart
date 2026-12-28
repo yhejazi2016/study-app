@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,18 @@ class Store extends ChangeNotifier {
       for (final e in (jsonDecode(_p.getString('progress') ?? '{}') as Map<String, dynamic>).entries)
         e.key: Progress.fromJson(e.value as Map<String, dynamic>),
     };
+  }
+
+  /// A random name for this browser, so that the server can share its lessons
+  /// out fairly. It says nothing about the student.
+  String get deviceId {
+    var id = _p.getString('device');
+    if (id == null) {
+      final r = Random.secure();
+      id = [for (var i = 0; i < 16; i++) r.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+      _p.setString('device', id);
+    }
+    return id;
   }
 
   Future<void> _saveSets() async {

@@ -1,30 +1,22 @@
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, Uint8List, defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart' show PdfPageView, PdfPasswordException;
-import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
+import '../server.dart';
 import '../lesson_file.dart';
-import '../prompt.dart';
-import '../reply.dart';
+import '../lesson.dart';
 import '../share.dart';
 import '../store.dart';
 import '../ui.dart';
 import 'set_screen.dart';
 import 'shared_screen.dart';
 
-const _assistants = [
-  ('Gemini', 'https://gemini.google.com/app'),
-  ('ChatGPT', 'https://chatgpt.com/'),
-  ('Claude', 'https://claude.ai/new'),
-];
+enum _Source { pdf, photos, text }
 
-enum _Source { pdf, text, other }
-
-/// Three steps with no server and no cost, one on the screen at a time: the
-/// lesson, a free assistant that writes the questions, and its reply.
+/// The student picks a file, photos or text and gets the lesson back as
+/// questions, cards and a map.
 class NewSetScreen extends StatefulWidget {
   const NewSetScreen({super.key});
   @override
@@ -32,7 +24,7 @@ class NewSetScreen extends StatefulWidget {
 }
 
 class _NewSetScreenState extends State<NewSetScreen> {
-  final _subject = TextEditingController(), _material = TextEditingController(), _reply = TextEditingController();
+  final _subject = TextEditingController(), _material = TextEditingController();
   final _what = {'questions', 'cards', 'map'};
   int _count = 15;
   Difficulty _difficulty = Difficulty.mixed;
@@ -40,26 +32,28 @@ class _NewSetScreenState extends State<NewSetScreen> {
   LessonFile? _file;
   final _from = TextEditingController(), _to = TextEditingController();
 
-  /// 0 the lesson, 1 the assistant, 2 its reply.
-  int _step = 0;
-  int _assistant = 0;
+  final _photos = <Uint8List>[];
 
-  /// The student has been sent to the assistant, by hand or by the share menu.
-  bool _sent = false;
-  bool _byHand = false, _busy = false;
-
-  /// Phones hand the file straight to an app. A computer's share menu rarely
-  /// lists an assistant.
-  bool get _canShareFile =>
-      _source == _Source.pdf &&
-      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  bool _busy = false;
   String? _error;
+
+  /// Why no lesson can be made now, if so.
+  String? _over = apiUrl.isEmpty ? 'إنشاء الدروس غير متاح الآن.' : null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_over == null) {
+      serverIsOpen().then((open) {
+        if (!open && mounted && !_busy) setState(() => _over = budgetOver);
+      });
+    }
+  }
 
   @override
   void dispose() {
     _subject.dispose();
     _material.dispose();
-    _reply.dispose();
     _from.dispose();
     _to.dispose();
     _file?.dispose();
@@ -96,8 +90,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
       setState(() {
         _source = _Source.pdf;
         _file = file;
-        _sent = false;
-        _step = 0;
+        _error = null;
         _from.text = '1';
         _to.text = '${file.pageCount < maxGoodPages ? file.pageCount : maxGoodPages}';
       });
@@ -111,132 +104,70 @@ class _NewSetScreenState extends State<NewSetScreen> {
     }
   }
 
-  /// Hands the chosen pages to an app on the device. The instructions go with
-  /// them and are copied too, because some apps take the file and drop the text.
-  Future<void> _sendPages() async {
-    final range = _range;
-    if (range == null) return;
-    final file = _file!;
-    final (from, to) = range;
-    final wasReady = file.isReady(from, to);
-    setState(() => _busy = true);
+  Future<void> _pickPhotos() async {
     try {
-      final prompt = _prompt();
-      await Clipboard.setData(ClipboardData(text: prompt));
-      final bytes = await file.pages(from, to);
-      final name = file.fileName(from, to);
-      await SharePlus.instance.share(
-        ShareParams(
-          text: prompt,
-          files: [XFile.fromData(bytes, name: name, mimeType: 'application/pdf')],
-          fileNameOverrides: [name],
-          downloadFallbackEnabled: false,
-        ),
-      );
-      if (mounted) setState(() => _sent = true);
-    } catch (_) {
-      if (!mounted) return;
-      // A browser allows sharing only shortly after a tap, and cutting a big
-      // file can take longer. The pages are kept, so a second tap is quick.
-      if (!wasReady && file.isReady(from, to)) {
-        showMessage(context, 'الصفحات جاهزة، اضغط الزر مرة أخرى لإرسالها');
-      } else {
-        setState(() => _byHand = true);
-        showMessage(context, 'المشاركة غير متاحة هنا، فاتبع هذه الخطوات بدلاً منها');
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _savePages() async {
-    final (from, to) = _range!;
-    await FilePicker.saveFile(
-      fileName: _file!.fileName(from, to),
-      bytes: await _file!.pages(from, to),
-      mimeType: 'application/pdf',
-    );
-  }
-
-  /// Everything the student needs before leaving for the assistant's site, in
-  /// one tap: the instructions copied, the file saved, the site opened.
-  Future<void> _startByHand() async {
-    setState(() => _busy = true);
-    try {
-      await Clipboard.setData(ClipboardData(text: _prompt()));
-      if (_source == _Source.pdf) await _savePages();
-      if (mounted) setState(() => _sent = true);
-      await _openAssistant();
-    } catch (_) {
-      if (mounted) showMessage(context, 'لم يكتمل التجهيز. حاول مجدداً');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _openAssistant() =>
-      launchUrl(Uri.parse(_assistants[_assistant].$2), mode: LaunchMode.externalApplication);
-
-  /// Moves on from the lesson. The pages are cut now, so that the next tap can
-  /// share or save them at once.
-  Future<void> _toAssistant() async {
-    if (_source == _Source.text && _material.text.trim().length < 40) {
-      showMessage(context, 'الصق نص الدرس أولاً');
-      return;
-    }
-    if (_source == _Source.pdf) {
-      final (from, to) = _range!;
+      final picked = await FilePicker.pickFiles(type: FileType.image);
+      if (picked.isEmpty || !mounted) return;
       setState(() => _busy = true);
-      try {
-        await _file!.pages(from, to);
-      } catch (_) {
-        if (mounted) showMessage(context, 'تعذّر تجهيز هذه الصفحات. جرّب صفحات أخرى');
-        return;
-      } finally {
-        if (mounted) setState(() => _busy = false);
+      for (final f in picked) {
+        if (_photos.length >= maxPhotos) {
+          if (mounted) showMessage(context, 'الحد $maxPhotos صور في الدرس الواحد');
+          break;
+        }
+        _photos.add(await shrinkPhoto(await f.readAsBytes()));
       }
+    } catch (_) {
+      if (mounted) showMessage(context, 'تعذّر فتح الصورة. جرّب صورة أخرى');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) _go(1);
   }
 
-  void _go(int step) {
+  Future<void> _make() async {
+    if (!_hasText()) return;
     FocusScope.of(context).unfocus();
     setState(() {
-      _step = step;
+      _busy = true;
       _error = null;
     });
-  }
-
-  String _prompt() {
     final range = _source == _Source.pdf ? _range : null;
-    return buildPrompt(
-      PromptOptions(
-        questions: _what.contains('questions'),
-        cards: _what.contains('cards'),
-        map: _what.contains('map'),
-        count: _count,
-        difficulty: _difficulty,
-      ),
-      material: _source == _Source.text ? _material.text : '',
-      firstPage: range?.$1,
-    );
-  }
-
-  Future<void> _copyAgain() async {
-    await Clipboard.setData(ClipboardData(text: _prompt()));
-    if (mounted) showMessage(context, 'نُسخت التعليمات');
-  }
-
-  Future<void> _paste() async {
     try {
-      final d = await Clipboard.getData(Clipboard.kTextPlain);
-      if (d?.text case final t? when t.trim().isNotEmpty) {
-        _reply.text = t;
-        await _create();
-        return;
-      }
-    } catch (_) {}
-    if (mounted) showMessage(context, 'اضغط داخل المربع والصق الرد بنفسك');
+      final json = await makeLesson(
+        device: Store.instance.deviceId,
+        options: LessonOptions(
+          questions: _what.contains('questions'),
+          cards: _what.contains('cards'),
+          map: _what.contains('map'),
+          count: _count,
+          difficulty: _difficulty,
+        ),
+        files: switch (_source) {
+          _Source.pdf => [await _file!.pages(range!.$1, range.$2)],
+          _Source.photos => _photos,
+          _Source.text => const [],
+        },
+        text: _source == _Source.text ? _material.text.trim() : '',
+        firstPage: range?.$1,
+      );
+      final set = readLesson(json, subject: _subject.text);
+      // Kept even if the student left meanwhile, because it is already paid for.
+      await Store.instance.add(set);
+      if (!mounted) return;
+      await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => SetScreen(id: set.id)));
+    } on DirectError catch (e) {
+      if (!mounted) return;
+      setState(() => e.used ? _over = e.message : _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'تعذّر إعداد الدرس من هذه الصفحات. جرّب صفحات أخرى');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  bool _hasText() {
+    if (_source != _Source.text || _material.text.trim().length >= 40) return true;
+    showMessage(context, 'الصق نص الدرس أولاً');
+    return false;
   }
 
   /// Opens a lesson a classmate saved as a file. Students also pick their own
@@ -249,7 +180,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
       if (!mounted) return;
       if (isPdf(bytes)) {
         await _loadPdf(f.name, bytes);
-        if (_file != null && mounted) showMessage(context, 'هذا ملف درس، فحدد صفحاته ثم اضغط «التالي»');
+        if (_file != null && mounted) showMessage(context, 'هذا ملف درس، فحدد صفحاته ثم اضغط الزر أسفلها');
         return;
       }
       final text = readText(bytes);
@@ -257,41 +188,14 @@ class _NewSetScreenState extends State<NewSetScreen> {
         showMessage(context, 'هذا ليس درساً من زميل. ملف الزميل ينتهي بـ txt');
         return;
       }
-      _reply.text = text;
-      await _create();
+      final shared = decodeLink(text);
+      if (shared == null) {
+        showMessage(context, 'هذا ليس درساً من زميل');
+        return;
+      }
+      await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => SharedScreen(set: shared)));
     } catch (_) {
       if (mounted) showMessage(context, 'تعذّر فتح الملف');
-    }
-  }
-
-  Future<void> _create() async {
-    final text = _reply.text;
-    final shared = decodeLink(text);
-    if (shared != null) {
-      await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => SharedScreen(set: shared)));
-      return;
-    }
-    try {
-      if (text.trimLeft().startsWith('%PDF-')) {
-        _reply.clear();
-        throw const ReplyError('هذا محتوى ملف PDF، لا رد المساعد. ارجع إلى الخطوة الأولى واختر الملف منها');
-      }
-      if (text.contains('أنت معلّم خبير')) {
-        _reply.clear();
-        throw const ReplyError('هذه هي التعليمات التي نسختها، لا رد المساعد. انسخ الرد من صفحة المساعد ثم الصقه هنا');
-      }
-      final r = readReply(text, subject: _subject.text);
-      await Store.instance.add(r.set);
-      if (!mounted) return;
-      if (r.truncated || r.skipped > 0) {
-        showMessage(
-          context,
-          r.truncated ? 'كان الرد ناقصاً، فحفظت الأجزاء المكتملة منه' : 'تركت ${r.skipped} من العناصر لأنها غير مكتملة',
-        );
-      }
-      await Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => SetScreen(id: r.set.id)));
-    } on ReplyError catch (e) {
-      if (mounted) setState(() => _error = e.message);
     }
   }
 
@@ -306,7 +210,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
             keyboardType: TextInputType.number,
             textAlign: TextAlign.center,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() => _sent = false),
+            onChanged: (_) => setState(() => _error = null),
             decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
           ),
           const SizedBox(height: 8),
@@ -339,25 +243,30 @@ class _NewSetScreenState extends State<NewSetScreen> {
     label: Text(_busy ? busy ?? 'لحظة…' : label),
   );
 
-  // Step 1: the lesson.
-
   List<Widget> _lesson(ThemeData theme) {
     final file = _file, range = _range;
     final body = theme.textTheme.bodyMedium?.copyWith(height: 1.6);
-    final ready = _source != _Source.pdf || range != null;
+    final small = theme.textTheme.bodySmall?.copyWith(height: 1.6);
+    final chosen = switch (_source) {
+      _Source.pdf => file != null,
+      _Source.photos => _photos.isNotEmpty,
+      _Source.text => true,
+    };
     return [
       SegmentedButton<_Source>(
         segments: const [
           ButtonSegment(value: _Source.pdf, label: Text('ملف PDF')),
+          ButtonSegment(value: _Source.photos, label: Text('صور')),
           ButtonSegment(value: _Source.text, label: Text('نص')),
-          ButtonSegment(value: _Source.other, label: Text('صور')),
         ],
         selected: {_source},
         showSelectedIcon: false,
-        onSelectionChanged: (s) => setState(() {
-          _source = s.single;
-          _sent = false;
-        }),
+        onSelectionChanged: _busy
+            ? null
+            : (s) => setState(() {
+                _source = s.single;
+                _error = null;
+              }),
       ),
       const SizedBox(height: 16),
       if (_source == _Source.text)
@@ -367,8 +276,8 @@ class _NewSetScreenState extends State<NewSetScreen> {
           maxLines: 12,
           decoration: const InputDecoration(hintText: 'الصق نص الدرس هنا', border: OutlineInputBorder()),
         )
-      else if (_source == _Source.other)
-        Text('جهّز صور الدرس على جهازك. سترفقها بنفسك في الخطوة التالية.', style: body)
+      else if (_source == _Source.photos)
+        ..._photoPicker()
       else if (file == null)
         _mainButton('اختر ملف PDF', Icons.picture_as_pdf, _pickPdf, busy: 'جارٍ فتح الملف…')
       else ...[
@@ -392,20 +301,76 @@ class _NewSetScreenState extends State<NewSetScreen> {
           )
         else if (range.$2 - range.$1 >= maxGoodPages)
           Text(
-            'اخترت ${range.$2 - range.$1 + 1} صفحة. الأفضل $maxGoodPages صفحة أو أقل في كل درس، حتى لا يتجاوز المساعد أجزاءً منها.',
+            'اخترت ${range.$2 - range.$1 + 1} صفحة. الأفضل $maxGoodPages صفحة أو أقل في كل درس، حتى لا تسقط أجزاء منها.',
             style: body,
           ),
       ],
       const SizedBox(height: 16),
       _options(theme),
-      if (_source != _Source.pdf || file != null) ...[
+      if (chosen) ...[
         const SizedBox(height: 16),
-        _mainButton('التالي', Icons.arrow_forward, ready ? _toAssistant : null, busy: 'جارٍ تجهيز الصفحات…'),
+        _mainButton(
+          'أنشئ الدرس',
+          Icons.auto_awesome,
+          _over == null && (_source != _Source.pdf || range != null) ? _make : null,
+          busy: 'نقرأ الدرس ونكتب الأسئلة…',
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 12),
+          Text(_error!, style: TextStyle(color: theme.colorScheme.error, height: 1.5)),
+        ],
       ],
-      const SizedBox(height: 8),
-      TextButton(onPressed: () => _go(2), child: const Text('معي رد المساعد، أريد لصقه')),
+      const SizedBox(height: 12),
+      Text(
+        _busy && chosen ? 'قد يستغرق ذلك دقيقة أو أكثر. أبقِ هذه الصفحة مفتوحة.' : 'يُرسل ما تختاره إلى خادم التطبيق ليقرأه الذكاء الاصطناعي، ولا نحفظه على الخادم. قد يخطئ الذكاء الاصطناعي، فراجع الأسئلة مع مادتك.',
+        textAlign: TextAlign.center,
+        style: small,
+      ),
     ];
   }
+
+  List<Widget> _photoPicker() => [
+    if (_photos.isNotEmpty) ...[
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (i, photo) in _photos.indexed)
+            Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(
+                    photo,
+                    width: 96,
+                    height: 128,
+                    fit: BoxFit.cover,
+                    semanticLabel: 'الصورة ${i + 1}',
+                  ),
+                ),
+                PositionedDirectional(
+                  top: 0,
+                  end: 0,
+                  child: IconButton.filledTonal(
+                    iconSize: 18,
+                    tooltip: 'احذف الصورة ${i + 1}',
+                    onPressed: _busy ? null : () => setState(() => _photos.removeAt(i)),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _busy || _photos.length >= maxPhotos ? null : _pickPhotos,
+        icon: const Icon(Icons.add_photo_alternate),
+        label: const Text('أضف صوراً أخرى'),
+      ),
+    ] else
+      _mainButton('اختر صور الدرس', Icons.photo_library, _pickPhotos, busy: 'جارٍ تجهيز الصور…'),
+  ];
 
   Widget _options(ThemeData theme) {
     final subjects = Store.instance.subjects;
@@ -489,177 +454,36 @@ class _NewSetScreenState extends State<NewSetScreen> {
     );
   }
 
-  // Step 2: the assistant.
-
-  List<Widget> _assistantStep(ThemeData theme) {
-    final body = theme.textTheme.bodyLarge?.copyWith(height: 1.7);
-    final name = _assistants[_assistant].$1;
-    final share = _canShareFile && !_byHand;
-    final (from, to) = _range ?? (1, 1);
-    return [
-      Text(
-        'لا يكتب هذا التطبيق الأسئلة بنفسه. يكتبها مساعد ذكاء اصطناعي مجاني مثل Gemini: ترسل إليه الدرس، ثم تنسخ رده إلى هنا.',
-        style: body,
-      ),
-      const SizedBox(height: 20),
-      if (share) ...[
-        _mainButton('أرسل الدرس إلى المساعد', Icons.send, _sendPages),
-        const SizedBox(height: 16),
-        _todo(theme, [
-          'اختر تطبيق المساعد من القائمة التي تظهر.',
-          'إذا لم تظهر التعليمات بجانب الملف، فالصقها هناك. هي منسوخة.',
-          'أرسل الرسالة وانتظر الرد، ثم انسخه كاملاً.',
-          'ارجع إلى هنا واضغط «نسخت الرد».',
-        ]),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: () => setState(() => _byHand = true),
-          child: const Text('ليس عندي تطبيق مساعد، أريد استخدام المتصفح'),
-        ),
-      ] else ...[
-        SegmentedButton<int>(
-          segments: [for (final (i, a) in _assistants.indexed) ButtonSegment(value: i, label: Text(a.$1))],
-          selected: {_assistant},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => setState(() => _assistant = s.single),
-        ),
-        const SizedBox(height: 12),
-        if (!_sent) ...[
-          _mainButton('ابدأ مع $name', Icons.open_in_new, _startByHand),
-          const SizedBox(height: 12),
-          Text(
-            _source == _Source.pdf
-                ? 'ننسخ لك التعليمات، ونحفظ صفحاتك في ملف على جهازك، ونفتح $name في صفحة جديدة.'
-                : 'ننسخ لك التعليمات، ونفتح $name في صفحة جديدة.',
-            style: body,
-          ),
-        ] else ...[
-          _todo(theme, [
-            'في صفحة $name، الصق التعليمات في مربع الكتابة. هي منسوخة.',
-            if (_source == _Source.pdf) 'أرفق ملف «${_file!.fileName(from, to)}» من مجلد التنزيلات.',
-            if (_source == _Source.other) 'أرفق صور الدرس.',
-            'أرسل الرسالة وانتظر الرد، ثم انسخه كاملاً.',
-            'ارجع إلى هنا واضغط «نسخت الرد».',
-          ]),
-          const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            children: [
-              TextButton(onPressed: _openAssistant, child: Text('افتح $name')),
-              TextButton(onPressed: _copyAgain, child: const Text('انسخ التعليمات مجدداً')),
-              if (_source == _Source.pdf)
-                TextButton(
-                  onPressed: () async {
-                    try {
-                      await _savePages();
-                    } catch (_) {
-                      if (mounted) showMessage(context, 'تعذّر حفظ الصفحات');
-                    }
-                  },
-                  child: const Text('احفظ الملف مجدداً'),
-                ),
-            ],
-          ),
-        ],
-      ],
-      if (_sent) ...[const SizedBox(height: 16), _mainButton('نسخت الرد', Icons.check, () => _go(2))],
-    ];
-  }
-
-  Widget _todo(ThemeData theme, List<String> items) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, text) in items.indexed) ...[
-            if (i > 0) const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(radius: 13, child: Text('${i + 1}', style: theme.textTheme.labelLarge)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(bidiProse(text), style: theme.textTheme.bodyLarge?.copyWith(height: 1.6))),
-              ],
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
-
-  // Step 3: the reply.
-
-  List<Widget> _replyStep(ThemeData theme) {
-    final empty = _reply.text.trim().isEmpty;
-    return [
-      Text(
-        'انسخ رد المساعد كاملاً كما هو، حتى لو بدا رموزاً غير مفهومة، ثم اضغط الزر.',
-        style: theme.textTheme.bodyLarge?.copyWith(height: 1.7),
-      ),
-      const SizedBox(height: 16),
-      _mainButton(
-        empty ? 'الصق الرد وأنشئ الدرس' : 'أنشئ الدرس',
-        empty ? Icons.content_paste : Icons.auto_awesome,
-        empty ? _paste : _create,
-      ),
-      if (_error != null) ...[
-        const SizedBox(height: 12),
-        Text(_error!, style: TextStyle(color: theme.colorScheme.error, height: 1.5)),
-      ],
-      const SizedBox(height: 16),
-      TextField(
-        controller: _reply,
-        minLines: 4,
-        maxLines: 8,
-        onChanged: (_) => setState(() => _error = null),
-        decoration: const InputDecoration(hintText: 'أو الصق الرد هنا بنفسك', border: OutlineInputBorder()),
-      ),
-      const SizedBox(height: 16),
-      Text(
-        'قد يخطئ المساعد الذكي، فراجع الأسئلة مع مادتك. تستطيع تعديل أي سؤال أو حذفه.',
-        textAlign: TextAlign.center,
-        style: theme.textTheme.bodySmall?.copyWith(height: 1.6),
-      ),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const titles = ['اختر الدرس', 'اطلب الأسئلة من مساعد مجاني', 'الصق رد المساعد'];
-    return PopScope(
-      canPop: _step == 0,
-      onPopInvokedWithResult: (popped, _) {
-        // Whoever came straight to the last step goes back to the first.
-        if (!popped) _go(_step == 2 && _sent ? 1 : 0);
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('درس جديد'),
-          actions: [
-            PopupMenuButton<void>(
-              itemBuilder: (_) => [
-                PopupMenuItem(onTap: _openShared, child: const Text('فتح درس أرسله زميل (ملف txt)')),
-              ],
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('درس جديد'),
+        actions: [
+          PopupMenuButton<void>(
+            itemBuilder: (_) => [PopupMenuItem(onTap: _openShared, child: const Text('فتح درس أرسله زميل (ملف txt)'))],
+          ),
+        ],
+      ),
+      body: PageList(
+        children: [
+          Text('اختر الدرس', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 20),
+          if (_over != null) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '$_over\nدروسك المحفوظة تبقى معك، وتستطيع مراجعتها في أي وقت.',
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                ),
+              ),
             ),
+            const SizedBox(height: 16),
           ],
-        ),
-        body: PageList(
-          key: ValueKey(_step),
-          children: [
-            Text('الخطوة ${_step + 1} من 3', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 4),
-            Text(titles[_step], style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 20),
-            ...switch (_step) {
-              0 => _lesson(theme),
-              1 => _assistantStep(theme),
-              _ => _replyStep(theme),
-            },
-          ],
-        ),
+          ..._lesson(theme),
+        ],
       ),
     );
   }

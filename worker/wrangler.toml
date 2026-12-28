@@ -1,0 +1,30 @@
+# Turns a student's pages into a lesson, within a monthly budget.
+# Deployed by .github/workflows/deploy.yml, which fills in the database id.
+name = "study-app-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "study-app"
+database_id = "__D1_DATABASE_ID__"
+migrations_dir = "migrations"
+
+[vars]
+# The most this app may spend in a calendar month (UTC), in US dollars.
+MONTHLY_BUDGET_USD = "2"
+# How many lessons one person can make, so that nobody uses up the budget alone.
+# A school or a home shares one address, so its limits are higher.
+MAX_PER_DEVICE_PER_DAY = "5"
+MAX_PER_ADDRESS_PER_DAY = "10"
+MAX_PER_ADDRESS_PER_MONTH = "25"
+MODEL = "claude-haiku-5-5"
+# low, medium or high: how much the model thinks before it writes.
+EFFORT = "high"
+# US dollars per million tokens for MODEL. Change them together with it, or the
+# budget is counted wrongly. This is the rate for prompts up to 100K tokens;
+# longer ones cost five times as much and are refused (MAX_INPUT_TOKENS).
+PRICE_INPUT = "0.10"
+PRICE_OUTPUT = "0.50"
+ALLOWED_ORIGINS = "https://yhejazi2016.github.io"

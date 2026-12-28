@@ -5,3 +5,7 @@ const appTagline = 'حوّل دروسك إلى أسئلة وبطاقات';
 
 /// The bundled font. Text drawn straight on a canvas must name it, because it does not inherit the theme.
 const appFont = 'IBMPlexSansArabic';
+
+/// The server that makes lessons directly (worker/), given at build time.
+/// Without it only the free way through an assistant is offered.
+const apiUrl = String.fromEnvironment('API_URL');
