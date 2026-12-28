@@ -1,10 +1,14 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pdfrx/pdfrx.dart' show PdfPageView, PdfPasswordException;
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../lesson_file.dart';
 import '../prompt.dart';
 import '../reply.dart';
 import '../share.dart';
@@ -19,6 +23,8 @@ const _assistants = [
   ('Claude', 'https://claude.ai/new'),
 ];
 
+enum _Source { pdf, text, other }
+
 /// Three steps with no server and no cost: choose, copy the instructions to a
 /// free assistant, paste its reply.
 class NewSetScreen extends StatefulWidget {
@@ -32,7 +38,10 @@ class _NewSetScreenState extends State<NewSetScreen> {
   final _what = {'questions', 'cards', 'map'};
   int _count = 15;
   Difficulty _difficulty = Difficulty.mixed;
-  bool _typed = false, _copied = false;
+  _Source _source = _Source.pdf;
+  LessonFile? _file;
+  final _from = TextEditingController(), _to = TextEditingController();
+  bool _copied = false, _busy = false;
   String? _error;
 
   @override
@@ -40,15 +49,106 @@ class _NewSetScreenState extends State<NewSetScreen> {
     _subject.dispose();
     _material.dispose();
     _reply.dispose();
+    _from.dispose();
+    _to.dispose();
+    _file?.dispose();
     super.dispose();
   }
 
-  Future<void> _copy() async {
-    if (_typed && _material.text.trim().length < 40) {
-      showMessage(context, 'الصق نص الدرس أولاً، أو اختر «سأرفق ملفاً»');
-      return;
+  /// The chosen pages, or null while they make no sense.
+  (int, int)? get _range {
+    final from = int.tryParse(_from.text), to = int.tryParse(_to.text);
+    if (_file == null || from == null || to == null || from < 1 || to < from || to > _file!.pageCount) return null;
+    return (from, to);
+  }
+
+  Future<void> _pickPdf() async {
+    try {
+      final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['pdf']);
+      if (f == null || !mounted) return;
+      setState(() => _busy = true);
+      final file = await LessonFile.open(f.name, await f.readAsBytes());
+      if (!mounted) {
+        await file.dispose();
+        return;
+      }
+      final old = _file;
+      setState(() {
+        _file = file;
+        _copied = false;
+        _from.text = '1';
+        _to.text = '${file.pageCount < maxGoodPages ? file.pageCount : maxGoodPages}';
+      });
+      await old?.dispose();
+    } on PdfPasswordException {
+      if (mounted) showMessage(context, 'هذا الملف محمي بكلمة مرور، فلا يمكن فتحه');
+    } catch (_) {
+      if (mounted) showMessage(context, 'تعذّر فتح الملف. تأكد أنه ملف PDF سليم');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    final prompt = buildPrompt(
+  }
+
+  /// Hands the chosen pages to an app on the device. The instructions go with
+  /// them and are copied too, because some apps take the file and drop the text.
+  Future<void> _sendPages() async {
+    final range = _range;
+    if (range == null) return;
+    final file = _file!;
+    final (from, to) = range;
+    final wasReady = file.isReady(from, to);
+    setState(() => _busy = true);
+    try {
+      final prompt = _prompt();
+      await Clipboard.setData(ClipboardData(text: prompt));
+      final bytes = await file.pages(from, to);
+      final name = file.fileName(from, to);
+      await SharePlus.instance.share(
+        ShareParams(
+          text: prompt,
+          files: [XFile.fromData(bytes, name: name, mimeType: 'application/pdf')],
+          fileNameOverrides: [name],
+          downloadFallbackEnabled: false,
+        ),
+      );
+      if (mounted) setState(() => _copied = true);
+    } catch (_) {
+      if (!mounted) return;
+      // A browser allows sharing only shortly after a tap, and cutting a big
+      // file can take longer. The pages are kept, so a second tap is quick.
+      if (!wasReady && file.isReady(from, to)) {
+        showMessage(context, 'الصفحات جاهزة، اضغط الزر مرة أخرى لإرسالها');
+      } else {
+        showMessage(context, 'المشاركة غير متاحة هنا. احفظ الصفحات كملف ثم أرفقها في المساعد');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _savePages() async {
+    final range = _range;
+    if (range == null) return;
+    final (from, to) = range;
+    setState(() => _busy = true);
+    try {
+      final saved = await FilePicker.saveFile(
+        fileName: _file!.fileName(from, to),
+        bytes: await _file!.pages(from, to),
+        mimeType: 'application/pdf',
+      );
+      // A browser only starts a download, and returns nothing.
+      if ((saved != null || kIsWeb) && mounted) showMessage(context, 'حُفظت الصفحات على جهازك');
+    } catch (_) {
+      if (mounted) showMessage(context, 'تعذّر حفظ الصفحات');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _prompt() {
+    final range = _source == _Source.pdf ? _range : null;
+    return buildPrompt(
       PromptOptions(
         questions: _what.contains('questions'),
         cards: _what.contains('cards'),
@@ -56,9 +156,17 @@ class _NewSetScreenState extends State<NewSetScreen> {
         count: _count,
         difficulty: _difficulty,
       ),
-      material: _typed ? _material.text : '',
+      material: _source == _Source.text ? _material.text : '',
+      firstPage: range?.$1,
     );
-    await Clipboard.setData(ClipboardData(text: prompt));
+  }
+
+  Future<void> _copy() async {
+    if (_source == _Source.text && _material.text.trim().length < 40) {
+      showMessage(context, 'الصق نص الدرس أولاً، أو اختر «ملف PDF»');
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: _prompt()));
     if (!mounted) return;
     setState(() => _copied = true);
     showMessage(context, 'نُسخت التعليمات');
@@ -113,6 +221,101 @@ class _NewSetScreenState extends State<NewSetScreen> {
     }
   }
 
+  Widget _pageField(String label, TextEditingController c) {
+    final page = int.tryParse(c.text);
+    final shown = page != null && page >= 1 && page <= _file!.pageCount;
+    return Expanded(
+      child: Column(
+        children: [
+          TextField(
+            controller: c,
+            keyboardType: TextInputType.number,
+            textAlign: TextAlign.center,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onChanged: (_) => setState(() => _copied = false),
+            decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+          ),
+          const SizedBox(height: 8),
+          // Printed page numbers rarely match the file, so show the page itself.
+          SizedBox(
+            height: 170,
+            child: shown
+                ? Semantics(
+                    label: 'معاينة الصفحة $page',
+                    child: PdfPageView(
+                      key: ValueKey((_file, page)),
+                      document: _file!.document,
+                      pageNumber: page,
+                      maximumDpi: 100,
+                    ),
+                  )
+                : const Center(child: Text('لا توجد صفحة بهذا الرقم', textAlign: TextAlign.center)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _pdfPart(ThemeData theme) {
+    final file = _file, range = _range;
+    final body = theme.textTheme.bodyMedium?.copyWith(height: 1.6);
+    if (file == null) {
+      return [
+        Text('اختر ملف الدرس من جهازك، ثم حدد الصفحات التي تريدها. يبقى الملف على جهازك حتى ترسله بنفسك.', style: body),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _busy ? null : _pickPdf,
+          icon: _busy ? _spinner : const Icon(Icons.picture_as_pdf),
+          label: Text(_busy ? 'جارٍ فتح الملف…' : 'اختر ملف PDF'),
+        ),
+      ];
+    }
+    final count = range == null ? 0 : range.$2 - range.$1 + 1;
+    return [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.picture_as_pdf),
+        title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text('عدد الصفحات: ${file.pageCount}'),
+        trailing: TextButton(onPressed: _busy ? null : _pickPdf, child: const Text('تغيير')),
+      ),
+      const SizedBox(height: 8),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [_pageField('من صفحة', _from), const SizedBox(width: 12), _pageField('إلى صفحة', _to)],
+      ),
+      const SizedBox(height: 8),
+      if (range == null)
+        Text(
+          'اكتب أرقاماً من 1 إلى ${file.pageCount}، والأول أصغر من الثاني.',
+          style: body?.copyWith(color: theme.colorScheme.error),
+        )
+      else if (count > maxGoodPages)
+        Text(
+          'اخترت $count صفحة. الأفضل $maxGoodPages صفحة أو أقل في كل درس، حتى لا يتجاوز المساعد أجزاءً منها.',
+          style: body,
+        ),
+      const SizedBox(height: 12),
+      FilledButton.icon(
+        onPressed: _busy || range == null ? null : _sendPages,
+        icon: _busy ? _spinner : const Icon(Icons.send),
+        label: Text(_busy ? 'جارٍ تجهيز الصفحات…' : 'أرسل الصفحات إلى المساعد'),
+      ),
+      const SizedBox(height: 8),
+      Text('اختر تطبيق المساعد من القائمة. إذا لم تظهر التعليمات بجانب الملف، فالصقها هناك، فهي منسوخة.', style: body),
+      const Divider(height: 32),
+      Text('أو أرسلها يدوياً: احفظ الصفحات، وانسخ التعليمات، ثم الصقها في أحد المساعدات وأرفق الملف.', style: body),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _busy || range == null ? null : _savePages,
+        icon: const Icon(Icons.download_outlined),
+        label: const Text('حفظ الصفحات كملف'),
+      ),
+    ];
+  }
+
+  static const _spinner = SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
+
   Widget _step(int n, String title, List<Widget> children) => Card(
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -137,6 +340,8 @@ class _NewSetScreenState extends State<NewSetScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final subjects = Store.instance.subjects;
+    final copyIcon = Icon(_copied ? Icons.check : Icons.copy);
+    final copyLabel = Text(_copied ? 'نُسخت، اضغط لنسخها من جديد' : 'نسخ التعليمات');
     return Scaffold(
       appBar: AppBar(title: const Text('درس جديد')),
       body: PageList(
@@ -205,49 +410,57 @@ class _NewSetScreenState extends State<NewSetScreen> {
             ],
           ]),
           const SizedBox(height: 12),
-          _step(2, 'أرسل التعليمات إلى مساعد ذكي', [
-            SegmentedButton<bool>(
+          _step(2, 'أرسل الدرس إلى مساعد ذكي', [
+            SegmentedButton<_Source>(
               segments: const [
-                ButtonSegment(value: false, icon: Icon(Icons.attach_file), label: Text('سأرفق ملفاً')),
-                ButtonSegment(value: true, icon: Icon(Icons.notes), label: Text('عندي نص')),
+                ButtonSegment(value: _Source.pdf, label: Text('ملف PDF')),
+                ButtonSegment(value: _Source.text, label: Text('نص')),
+                ButtonSegment(value: _Source.other, label: Text('صور')),
               ],
-              selected: {_typed},
+              selected: {_source},
               showSelectedIcon: false,
-              onSelectionChanged: (s) => setState(() => _typed = s.single),
+              onSelectionChanged: (s) => setState(() {
+                _source = s.single;
+                _copied = false;
+              }),
             ),
             const SizedBox(height: 12),
-            if (_typed)
+            if (_source == _Source.pdf)
+              ..._pdfPart(theme)
+            else if (_source == _Source.text)
               TextField(
                 controller: _material,
                 minLines: 5,
                 maxLines: 10,
+                onChanged: (_) => _copied ? setState(() => _copied = false) : null,
                 decoration: const InputDecoration(hintText: 'الصق نص الدرس هنا', border: OutlineInputBorder()),
               )
             else
               Text(
-                'انسخ التعليمات، ثم افتح أحد المساعدات والصقها هناك، وأرفق معها ملف الدرس أو صوره.',
+                'انسخ التعليمات، ثم افتح أحد المساعدات والصقها هناك، وأرفق معها صور الدرس أو أي ملف آخر.',
                 style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
               ),
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: _copy,
-              icon: Icon(_copied ? Icons.check : Icons.copy),
-              label: Text(_copied ? 'نُسخت، اضغط لنسخها من جديد' : 'نسخ التعليمات'),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (name, url) in _assistants)
-                  OutlinedButton.icon(
-                    onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-                    icon: const Icon(Icons.open_in_new, size: 18),
-                    label: Text(name),
-                  ),
-              ],
-            ),
+            if (_source != _Source.pdf || _file != null) ...[
+              if (_source == _Source.pdf)
+                OutlinedButton.icon(onPressed: _range == null ? null : _copy, icon: copyIcon, label: copyLabel)
+              else
+                FilledButton.icon(onPressed: _copy, icon: copyIcon, label: copyLabel),
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (name, url) in _assistants)
+                    OutlinedButton.icon(
+                      onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                      icon: const Icon(Icons.open_in_new, size: 18),
+                      label: Text(name),
+                    ),
+                ],
+              ),
+            ],
           ]),
           const SizedBox(height: 12),
           _step(3, 'الصق رد المساعد', [
@@ -274,7 +487,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
             TextButton.icon(
               onPressed: _openFile,
               icon: const Icon(Icons.folder_open),
-              label: const Text('أو افتح ملفاً شاركه زميل'),
+              label: const Text('أو افتح درساً جاهزاً أرسله زميل (ملف txt)'),
             ),
           ]),
           const SizedBox(height: 12),

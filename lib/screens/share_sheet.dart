@@ -35,7 +35,7 @@ Future<void> shareSet(BuildContext context, StudySet set) {
     );
     // A browser only starts a download, and returns nothing.
     if ((saved != null || kIsWeb) && context.mounted) {
-      showMessage(context, 'حُفظ الملف. يفتحه زميلك من «درس جديد» ثم «افتح ملفاً شاركه زميل»');
+      showMessage(context, 'حُفظ الملف. يفتحه زميلك من «درس جديد» ثم «افتح درساً جاهزاً»');
     }
   }
 

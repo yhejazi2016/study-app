@@ -23,8 +23,9 @@ enum Difficulty {
 
 /// The instructions the student pastes into any free assistant. With no
 /// [material] they attach their file there instead. `readReply` in reply.dart
-/// reads what comes back.
-String buildPrompt(PromptOptions o, {String material = ''}) {
+/// reads what comes back. [firstPage] is where the attached pages start in the
+/// student's own file, when only a part of it is attached.
+String buildPrompt(PromptOptions o, {String material = '', int? firstPage}) {
   final text = material.trim();
   final shape = [
     '  "title": "عنوان قصير للدرس"',
@@ -47,7 +48,10 @@ String buildPrompt(PromptOptions o, {String material = ''}) {
     'القواعد:',
     '- اعتمد على المادة وحدها، ولا تضف معلومة ليست فيها. إذا لم تكفِ المادة لهذا العدد فاكتب عدداً أقل.',
     '- اكتب بلغة المادة نفسها، وبرموزها كما وردت. اكتب المعادلات نصاً عادياً مثل س² دون LaTeX.',
-    '- page هو رقم الصفحة إن كان ظاهراً في المادة، وإلا فاتركه فارغاً "".',
+    if (firstPage != null)
+      '- page هو ترتيب الصفحة في الملف لا الرقم المطبوع عليها، والعد يبدأ من $firstPage: أول صفحة في الملف المرفق رقمها $firstPage، والتي تليها ${firstPage + 1}، وهكذا.'
+    else
+      '- page هو رقم الصفحة إن كان ظاهراً في المادة، وإلا فاتركه فارغاً "".',
     '- تأكد من صحة كل إجابة قبل كتابتها.',
     '- أجب بكتلة JSON واحدة فقط داخل ```json، دون أي كلام قبلها أو بعدها، وبهذا الشكل بالضبط:',
     '',
