@@ -71,7 +71,7 @@ class Store extends ChangeNotifier {
   Future<void> update(StudySet set) async {
     final i = sets.indexWhere((s) => s.id == set.id);
     if (i < 0) return;
-    _forget(sets[i], keep: {for (final q in set.questions) q.id, for (final c in set.cards) c.id});
+    _forget(sets[i], keep: {for (final q in set.questions) q.id, for (final c in _allCards(set)) c.id});
     sets[i] = set;
     await _saveSets();
     await _saveProgress();
@@ -85,7 +85,7 @@ class Store extends ChangeNotifier {
   }
 
   void _forget(StudySet set, {Set<String> keep = const {}}) {
-    for (final id in [for (final q in set.questions) q.id, for (final c in set.cards) c.id]) {
+    for (final id in [for (final q in set.questions) q.id, for (final c in _allCards(set)) c.id]) {
       if (!keep.contains(id)) progress.remove(id);
     }
   }
@@ -94,6 +94,9 @@ class Store extends ChangeNotifier {
     progress.putIfAbsent(id, Progress.new).record(correct, card: card, now: DateTime.now());
     return _saveProgress();
   }
+
+  /// The lesson's own cards and those of its map.
+  Iterable<Flashcard> _allCards(StudySet s) => s.cards.followedBy(mapCards(s).expand((c) => c));
 
   List<String> get subjects => {
     for (final s in sets)
@@ -108,14 +111,14 @@ class Store extends ChangeNotifier {
 
   List<CardItem> get cardMistakes => [
     for (final s in sets)
-      for (final c in s.cards)
+      for (final c in _allCards(s))
         if (progress[c.id]?.inNotebook ?? false) (set: s, card: c),
   ];
 
   /// Cards already studied whose day has come.
   List<CardItem> dueCards(DateTime now) => [
     for (final s in sets)
-      for (final c in s.cards)
+      for (final c in _allCards(s))
         if (progress[c.id]?.due case final d? when !d.isAfter(now)) (set: s, card: c),
   ];
 }

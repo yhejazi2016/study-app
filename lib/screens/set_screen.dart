@@ -119,7 +119,12 @@ class SetScreen extends StatelessWidget {
                 () => go(CardsScreen(title: set.title, items: [for (final c in set.cards) (set: set, card: c)])),
               ),
             if (set.map != null)
-              _Mode(Icons.account_tree, 'الخريطة الذهنية', 'الدرس كله في نظرة واحدة', () => go(MapScreen(set: set))),
+              _Mode(
+                Icons.account_tree,
+                'الخريطة الذهنية',
+                'الدرس كله في نظرة واحدة، وبطاقات لكل فرع',
+                () => go(MapScreen(set: set)),
+              ),
             if (set.questions.isNotEmpty)
               ExpansionTile(
                 key: const PageStorageKey('review'),

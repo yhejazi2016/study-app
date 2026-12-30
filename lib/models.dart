@@ -46,7 +46,10 @@ class Question {
 class Flashcard {
   final String id, front, back;
   final String? page;
-  const Flashcard({required this.id, required this.front, required this.back, this.page});
+
+  /// The idea it branches from, for a card made from the map. Not saved.
+  final String? under;
+  const Flashcard({required this.id, required this.front, required this.back, this.page, this.under});
 
   factory Flashcard.fromJson(Map<String, dynamic> j) => Flashcard(
     id: j['id'] as String,
@@ -78,6 +81,34 @@ class MindNode {
   };
 
   int get count => 1 + children.fold(0, (n, c) => n + c.count);
+}
+
+/// The map as flashcards, one list for the whole map and then one per main
+/// branch: an idea on the front, its note and what branches from it on the
+/// back. Made from the map itself, so they cost nothing and older lessons have
+/// them too. An idea with nothing to recall appears only on its parent's card.
+List<List<Flashcard>> mapCards(StudySet set) {
+  final root = set.map;
+  if (root == null) return const [];
+  // The map never changes, so a place in it names the card for good.
+  List<Flashcard> walk(MindNode n, String place, String? under) => [
+    if (n.note != null || n.children.isNotEmpty)
+      Flashcard(
+        id: '${set.id}/$place',
+        front: n.label,
+        back: [?n.note, for (final c in n.children) '• ${c.label}'].join('\n'),
+        under: under,
+      ),
+    for (final (i, c) in n.children.indexed) ...walk(c, '$place.$i', n.label),
+  ];
+  return [
+    walk(
+      MindNode(root.label, note: root.note, children: [for (final c in root.children) MindNode(c.label)]),
+      'map',
+      null,
+    ),
+    for (final (i, c) in root.children.indexed) walk(c, 'map.$i', root.label),
+  ];
 }
 
 /// Everything made from one lesson: questions, cards and a mind map.

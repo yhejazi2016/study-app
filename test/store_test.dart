@@ -83,4 +83,44 @@ void main() {
     expect(Store.instance.sets, isEmpty);
     expect(Store.instance.progress, isEmpty);
   });
+
+  test('the map gives flashcards that are remembered with the lesson', () async {
+    SharedPreferences.setMockInitialValues({});
+    await Store.instance.init();
+    final set = StudySet(
+      id: 'cell',
+      title: 'الخلية',
+      createdAt: DateTime(2026),
+      map: const MindNode(
+        'الخلية',
+        children: [
+          MindNode(
+            'النواة',
+            note: 'مركز التحكم',
+            children: [
+              MindNode('الكروموسومات'),
+              MindNode('النوية', note: 'تصنع الرايبوسومات'),
+            ],
+          ),
+          MindNode('الغشاء'),
+        ],
+      ),
+    );
+    final [whole, nucleus, membrane] = mapCards(set);
+    expect(whole.single.back, '• النواة\n• الغشاء');
+    expect([for (final c in nucleus) c.front], ['النواة', 'النوية'], reason: 'nothing to recall about the third');
+    expect(nucleus.first.back, 'مركز التحكم\n• الكروموسومات\n• النوية');
+    expect(nucleus.last.under, 'النواة');
+    expect(membrane, isEmpty);
+    expect({for (final c in whole.followedBy(nucleus)) c.id}, hasLength(3));
+
+    await Store.instance.add(set);
+    await Store.instance.record(nucleus.last.id, false, card: true);
+    expect(Store.instance.cardMistakes.single.card.front, 'النوية');
+    expect(Store.instance.dueCards(DateTime.now()).single.card.id, nucleus.last.id);
+    await Store.instance.update(set.copyWith(title: 'الخلية الحية'));
+    expect(Store.instance.cardMistakes, hasLength(1), reason: 'a new name keeps the record');
+    await Store.instance.remove(set);
+    expect(Store.instance.progress, isEmpty);
+  });
 }
