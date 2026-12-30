@@ -114,7 +114,7 @@ export function askFor(o: Options, kind: Kind): string {
       `- questions: ${o.count} multiple-choice questions, ${DIFFICULTY[o.difficulty]}. Each has 4 options that are all plausible, with exactly one correct. explanation says in one or two sentences why it is correct. answer is the number of the correct option, from 1 to 4, and agrees with the explanation.`,
     o.cards && `- cards: ${o.count} flashcards for the main terms, laws and ideas. front is a term or a short question, back a short answer.`,
     o.map &&
-      `- map: a mind map as a flat list of at most ${MAX_NODES} nodes. Node 1 is the main topic with parent 0. Give it 3 to 7 main ideas, and sub-ideas below them. A parent always comes before its children. label is 1 to 6 words. note is one short line, or empty.`,
+      `- map: a mind map as a flat list of at most ${MAX_NODES} nodes. Node 1 is the main topic with parent 0. Give it 3 to 7 main ideas, and sub-ideas below them. A parent always comes before its children. label is 1 to 6 words. note is one short line, or empty. explain teaches the idea to a student who did not understand it: 2 or 3 simple sentences that say what it means and why or how, with the material's own example if it has one. It says more than the note.`,
     (o.questions || o.cards) &&
       (kind === 'pdf'
         ? `- page is the position of the page in the file, not the number printed on it. The first attached page counts as ${o.firstPage}, the next as ${o.firstPage + 1}, and so on.`
@@ -147,13 +147,14 @@ export function schemaFor(o: Options): Record<string, unknown> {
       }),
     }),
     ...(o.cards && { cards: list({ front: str, back: str, page: str }) }),
-    ...(o.map && { map: list({ id: { type: 'integer' }, parent: { type: 'integer' }, label: str, note: str }) }),
+    ...(o.map && { map: list({ id: { type: 'integer' }, parent: { type: 'integer' }, label: str, note: str, explain: str }) }),
   });
 }
 
 interface MapNode {
   label: string;
   note: string;
+  explain: string;
   children: MapNode[];
 }
 
@@ -164,7 +165,7 @@ export function nest(nodes: any[]): MapNode | null {
   for (const n of nodes.slice(0, MAX_NODES)) {
     const label = String(n?.label ?? '').trim();
     if (!label || byId.has(n.id)) continue;
-    const node: MapNode = { label, note: String(n.note ?? '').trim(), children: [] };
+    const node: MapNode = { label, note: String(n.note ?? '').trim(), explain: String(n.explain ?? '').trim(), children: [] };
     if (root) (byId.get(n.parent) ?? root).children.push(node);
     else root = node;
     byId.set(n.id, node);

@@ -68,9 +68,11 @@ MindNode? _node(Object? raw, int depth) {
   final label = _text(raw, 'label');
   if (label.isEmpty) return null;
   final note = _text(raw, 'note');
+  final explain = _text(raw, 'explain');
   return MindNode(
     label,
     note: note.isEmpty || note == label ? null : note,
+    explain: explain.isEmpty ? null : explain,
     children: depth >= 5 ? const [] : [for (final c in _list((raw as Map)['children'])) ?_node(c, depth + 1)],
   );
 }

@@ -91,15 +91,6 @@ class _CardsScreenState extends State<CardsScreen> {
                                 key: ValueKey((card.id, _open)),
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (card.under != null) ...[
-                                    StudyText(
-                                      card.under!,
-                                      like: card.front,
-                                      align: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.primary),
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
                                   StudyText(
                                     _open ? card.back : card.front,
                                     like: card.front,

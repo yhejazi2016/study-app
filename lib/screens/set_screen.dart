@@ -122,7 +122,7 @@ class SetScreen extends StatelessWidget {
               _Mode(
                 Icons.account_tree,
                 'الخريطة الذهنية',
-                'الدرس كله في نظرة واحدة، وبطاقات لكل فرع',
+                'الدرس كله في نظرة واحدة، وبطاقات تشرح كل فرع',
                 () => go(MapScreen(set: set)),
               ),
             if (set.questions.isNotEmpty)
