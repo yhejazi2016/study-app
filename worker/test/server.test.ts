@@ -44,7 +44,7 @@ const call = async (req: Request) => {
 function ask({ device = 'device-0001', ip = '1.2.3.4', origin = ORIGIN, files = [PDF], text = '', options = {} as object } = {}) {
   const form = new FormData();
   form.set('device', device);
-  form.set('options', JSON.stringify({ questions: true, cards: true, map: true, count: 10, firstPage: 41, ...options }));
+  form.set('options', JSON.stringify({ questions: true, cards: true, map: true, count: 10, pages: [41, 43], ...options }));
   for (const f of files) form.append('file', new Blob([f as BlobPart]), 'x');
   if (text) form.set('text', text);
   return call(new Request('https://w/lesson', { method: 'POST', body: form, headers: { Origin: origin, 'CF-Connecting-IP': ip } }));
@@ -68,7 +68,7 @@ test('makes a lesson and counts its real cost', async () => {
   });
   const sent = generations()[0].body;
   assert.equal(sent.messages[0].content[0].source.media_type, 'application/pdf');
-  assert.match(sent.messages[0].content[1].text, /counts as 41/);
+  assert.match(sent.messages[0].content[1].text, /in this order, pages 41, 43\./);
 });
 
 test('stops at the monthly budget, before the model is called', async () => {

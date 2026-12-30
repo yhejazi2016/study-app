@@ -67,6 +67,34 @@ class _NewSetScreenState extends State<NewSetScreen> {
     return (from, to);
   }
 
+  /// Pages found to hold no lesson, and those of them the student took back.
+  Map<int, PageSkip> _skips = {};
+  final _kept = <int>{};
+
+  /// What goes into the lesson.
+  List<int> get _pages => switch (_range) {
+    null => const [],
+    (final from, final to) => [
+      for (var p = from; p <= to; p++)
+        if (!_skips.containsKey(p) || _kept.contains(p)) p,
+    ],
+  };
+
+  /// Looks through the chosen pages, so that blank pages and a book's cover and
+  /// contents do not take a lesson's place. Beyond [_mostChecked] it takes too long.
+  Future<void> _findSkips() async {
+    final file = _file, range = _range;
+    if (file == null || range == null) return;
+    final skips = <int, PageSkip>{};
+    for (var p = range.$1; p <= range.$2 && p < range.$1 + _mostChecked; p++) {
+      if (await file.skipOf(p) case final skip?) skips[p] = skip;
+      if (!mounted || _file != file || _range != range) return;
+    }
+    setState(() => _skips = skips);
+  }
+
+  static const _mostChecked = 60;
+
   Future<void> _pickPdf() async {
     try {
       final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['pdf']);
@@ -93,7 +121,10 @@ class _NewSetScreenState extends State<NewSetScreen> {
         _error = null;
         _from.text = '1';
         _to.text = '${file.pageCount < maxGoodPages ? file.pageCount : maxGoodPages}';
+        _skips = {};
+        _kept.clear();
       });
+      _findSkips();
       await old?.dispose();
     } on FileError catch (e) {
       if (mounted) showMessage(context, e.message);
@@ -128,8 +159,10 @@ class _NewSetScreenState extends State<NewSetScreen> {
       _busy = true;
       _error = null;
     });
-    final range = _source == _Source.pdf ? _range : null;
     try {
+      if (_source == _Source.pdf) await _findSkips();
+      final pages = _source == _Source.pdf ? _pages : const <int>[];
+      if (_source == _Source.pdf && pages.isEmpty) return;
       final json = await makeLesson(
         device: Store.instance.deviceId,
         options: LessonOptions(
@@ -140,12 +173,12 @@ class _NewSetScreenState extends State<NewSetScreen> {
           difficulty: _difficulty,
         ),
         files: switch (_source) {
-          _Source.pdf => [await _file!.pages(range!.$1, range.$2)],
+          _Source.pdf => [await _file!.pages(pages)],
           _Source.photos => _photos,
           _Source.text => const [],
         },
         text: _source == _Source.text ? _material.text.trim() : '',
-        firstPage: range?.$1,
+        pages: pages,
       );
       final set = readLesson(json, subject: _subject.text);
       // Kept even if the student left meanwhile, because it is already paid for.
@@ -208,7 +241,10 @@ class _NewSetScreenState extends State<NewSetScreen> {
             keyboardType: TextInputType.number,
             textAlign: TextAlign.center,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            onChanged: (_) => setState(() => _error = null),
+            onChanged: (_) {
+              setState(() => _error = null);
+              _findSkips();
+            },
             decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
           ),
           const SizedBox(height: 8),
@@ -297,11 +333,14 @@ class _NewSetScreenState extends State<NewSetScreen> {
             'اكتب أرقاماً من 1 إلى ${file.pageCount}، والأول أصغر من الثاني.',
             style: body?.copyWith(color: theme.colorScheme.error),
           )
-        else if (range.$2 - range.$1 >= maxGoodPages)
-          Text(
-            'اخترت ${range.$2 - range.$1 + 1} صفحة. الأفضل $maxGoodPages صفحة أو أقل في كل درس، حتى لا تسقط أجزاء منها.',
-            style: body,
-          ),
+        else ...[
+          if (_skips.keys.any((p) => p >= range.$1 && p <= range.$2)) ..._skipped(range, body),
+          if (_pages.length > maxGoodPages)
+            Text(
+              'اخترت ${_pages.length} صفحة. الأفضل $maxGoodPages صفحة أو أقل في كل درس، حتى لا تسقط أجزاء منها.',
+              style: body,
+            ),
+        ],
       ],
       const SizedBox(height: 16),
       _options(theme),
@@ -310,7 +349,7 @@ class _NewSetScreenState extends State<NewSetScreen> {
         _mainButton(
           'أنشئ الدرس',
           Icons.auto_awesome,
-          _over == null && (_source != _Source.pdf || range != null) ? _make : null,
+          _over == null && (_source != _Source.pdf || _pages.isNotEmpty) ? _make : null,
           busy: 'نقرأ الدرس ونكتب الأسئلة…',
         ),
         if (_error != null) ...[
@@ -326,6 +365,31 @@ class _NewSetScreenState extends State<NewSetScreen> {
       ),
     ];
   }
+
+  /// The pages left out, each one tap away from coming back.
+  List<Widget> _skipped((int, int) range, TextStyle? body) => [
+    Text(
+      _pages.isEmpty
+          ? 'كل الصفحات التي اخترتها تبدو بلا درس. اختر صفحات أخرى، أو اضغط الصفحة التي تريدها.'
+          : 'استبعدنا صفحات تبدو بلا درس. اضغط أي صفحة لتعيدها.',
+      style: body,
+    ),
+    const SizedBox(height: 8),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final MapEntry(key: page, value: skip) in _skips.entries)
+          if (page >= range.$1 && page <= range.$2)
+            FilterChip(
+              label: Text('ص $page: ${skip.label}'),
+              selected: _kept.contains(page),
+              onSelected: _busy ? null : (on) => setState(() => on ? _kept.add(page) : _kept.remove(page)),
+            ),
+      ],
+    ),
+    const SizedBox(height: 8),
+  ];
 
   List<Widget> _photoPicker() => [
     if (_photos.isNotEmpty) ...[
