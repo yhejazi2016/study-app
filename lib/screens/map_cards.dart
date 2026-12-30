@@ -41,7 +41,7 @@ class MapCardsMenu extends StatelessWidget {
     return PageList(
       children: [
         _Tile(
-          label: 'اقرأ شرح الدرس كله',
+          label: 'اقرأ الشرح كله',
           like: 'شرح',
           count: cards.length,
           color: _shade(context, -1),

@@ -10,6 +10,8 @@ String _count(int n, String one, String two, String few, String many) => switch 
 String questionsCount(int n) => _count(n, 'سؤال واحد', 'سؤالان', 'أسئلة', 'سؤالاً');
 String cardsCount(int n) => _count(n, 'بطاقة واحدة', 'بطاقتان', 'بطاقات', 'بطاقة');
 
+String lessonsCount(int n) => _count(n, 'درس واحد', 'درسين', 'دروس', 'درساً');
+
 Color gradeColor(double percent) => percent >= 80
     ? Colors.green.shade700
     : percent >= 50

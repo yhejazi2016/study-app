@@ -145,7 +145,11 @@ class _QuizScreenState extends State<QuizScreen> {
                 ],
                 if (q.page != null) ...[
                   const SizedBox(height: 8),
-                  Text('ص ${q.page} من مادتك', style: theme.textTheme.bodySmall),
+                  Text(
+                    // A page number alone says little when several lessons are studied together.
+                    'ص ${q.page} من ${_items.any((i) => i.set.id != _items[_index].set.id) ? studyProse('«${_items[_index].set.title}»') : 'مادتك'}',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 ],
                 if (!right && widget.keep) ...[
                   const SizedBox(height: 8),
@@ -249,17 +253,24 @@ class _Option extends StatelessWidget {
   }
 }
 
-/// Opens every question of [set], those not yet known first.
-QuizScreen quizFor(StudySet set) {
+/// Opens the questions of [sets], those not yet known first, or only the first [limit].
+QuizScreen quizFor(String title, List<StudySet> sets, {int? limit}) {
   final progress = Store.instance.progress;
-  int rank(Question q) => switch (progress[q.id]) {
+  int rank(Item i) => switch (progress[i.question.id]) {
     final p? when p.inNotebook => 0,
     null => 1,
     _ => 2,
   };
-  final questions = [...set.questions]..shuffle();
-  // List.sort is not stable, so sort by rank and the shuffled position.
-  final order = {for (var i = 0; i < questions.length; i++) questions[i].id: rank(questions[i]) * 10000 + i};
-  questions.sort((a, b) => order[a.id]!.compareTo(order[b.id]!));
-  return QuizScreen(title: set.title, items: [for (final q in questions) (set: set, question: q)]);
+  final items = <Item>[
+    for (final s in sets)
+      for (final q in s.questions) (set: s, question: q),
+  ]..shuffle();
+  return QuizScreen(
+    title: title,
+    items: [
+      for (var r = 0; r < 3; r++)
+        for (final i in items)
+          if (rank(i) == r) i,
+    ].take(limit ?? items.length).toList(),
+  );
 }

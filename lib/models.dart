@@ -151,6 +151,12 @@ class StudySet {
   };
 }
 
+/// The maps of [sets] as one, a main branch for each lesson. Null when none has a map.
+MindNode? joinMaps(String label, List<StudySet> sets) {
+  final maps = [for (final s in sets) ?s.map];
+  return maps.isEmpty ? null : MindNode(label, children: maps);
+}
+
 /// What the student has done with one question or card.
 class Progress {
   int right, wrong;
