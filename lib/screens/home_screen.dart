@@ -8,6 +8,7 @@ import 'cards_screen.dart';
 import 'mistakes_view.dart';
 import 'new_set_screen.dart';
 import 'set_screen.dart';
+import 'subject_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -105,6 +106,23 @@ class _Library extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 8),
               child: Text(subject.isEmpty ? 'بدون مادة' : subject, style: theme.textTheme.titleMedium),
+            ),
+          if (subject.isNotEmpty && sets.length > 1)
+            ModeTile(
+              Icons.library_books,
+              'ادرس المادة كلها',
+              'اختبار وبطاقات وخريطة من ${lessonsCount(sets.length)} معاً',
+              () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SubjectScreen(subject: subject))),
+              main: true,
+            ),
+          if (subject.isEmpty && store.sets.length > 1)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => groupLessons(context, sets),
+                icon: const Icon(Icons.library_add_check_outlined),
+                label: const Text('اجمع دروساً في مادة لتدرسها معاً'),
+              ),
             ),
           for (final s in sets) Padding(padding: const EdgeInsets.only(bottom: 8), child: _SetTile(s, store)),
         ],

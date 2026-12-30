@@ -100,6 +100,30 @@ class Store extends ChangeNotifier {
       if (s.subject.isNotEmpty) s.subject,
   }.toList();
 
+  /// The lessons of [subject], in the order they were made.
+  List<StudySet> lessonsOf(String subject) => [
+    for (final s in sets.reversed)
+      if (s.subject == subject) s,
+  ];
+
+  /// Puts [chosen] lessons under one subject, so that they can be studied together.
+  Future<void> group(Iterable<StudySet> chosen, String subject) {
+    final ids = {for (final s in chosen) s.id};
+    sets = [for (final s in sets) ids.contains(s.id) ? s.copyWith(subject: subject) : s];
+    return _saveSets();
+  }
+
+  /// The cards of [from], those not yet known or due again first.
+  List<CardItem> cardsOf(List<StudySet> from) {
+    final now = DateTime.now();
+    bool waiting(CardItem i) => progress[i.card.id]?.due?.isAfter(now) ?? false;
+    final all = <CardItem>[
+      for (final s in from)
+        for (final c in s.cards) (set: s, card: c),
+    ];
+    return [...all.where((i) => !waiting(i)), ...all.where(waiting)];
+  }
+
   List<Item> get mistakes => [
     for (final s in sets)
       for (final q in s.questions)

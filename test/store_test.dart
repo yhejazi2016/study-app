@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_app/models.dart';
+import 'package:study_app/screens/quiz_screen.dart';
 import 'package:study_app/share.dart';
 import 'package:study_app/store.dart';
 
@@ -101,5 +102,28 @@ void main() {
     expect(cards[2].under, nucleus);
     final set = StudySet(id: 'x', title: 'الخلية', createdAt: DateTime(2026), map: root);
     expect(decodeLink(shareLink(set))!.map!.children.first.children.last.explain, taught.explain);
+  });
+
+  test('lessons put under one subject are studied together, oldest first', () async {
+    final store = Store.instance, first = sample(), second = sample(), other = sample();
+    for (final s in [first, second, other]) {
+      await store.add(s.copyWith(subject: ''));
+    }
+    await store.record(first.questions.first.id, false);
+    await store.group([second, first], 'علوم');
+    await store.init();
+    final sets = store.lessonsOf('علوم');
+    expect([for (final s in sets) s.id], [first.id, second.id]);
+    expect(store.lessonsOf('').single.id, other.id);
+    // The record of a lesson survives, and its mistake comes first.
+    final quiz = quizFor('علوم', sets, limit: 3).items;
+    expect(quiz, hasLength(3));
+    expect(quiz.first.question.id, first.questions.first.id);
+    expect(quizFor('علوم', sets).items, hasLength(4));
+
+    await store.record(first.cards.single.id, true, card: true);
+    expect([for (final c in store.cardsOf(sets)) c.set.id], [second.id, first.id]);
+    expect(joinMaps('علوم', sets)!.children, hasLength(2));
+    expect(joinMaps('علوم', const []), isNull);
   });
 }

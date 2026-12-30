@@ -96,30 +96,30 @@ class SetScreen extends StatelessWidget {
             if (set.questions.isNotEmpty) ...[
               Text('ابدأ المذاكرة', style: theme.textTheme.titleMedium),
               const SizedBox(height: 10),
-              _Mode(
+              ModeTile(
                 Icons.quiz,
                 'اختبرني',
                 '${questionsCount(set.questions.length)}. يظهر التصحيح والشرح بعد كل إجابة، وما تخطئ فيه يُحفظ لتعيده.',
-                () => go(quizFor(set)),
+                () => go(quizFor(set.title, [set])),
                 main: true,
               ),
             ],
             if (mistakes.isNotEmpty)
-              _Mode(
+              ModeTile(
                 Icons.replay,
                 'أعد أخطاءك في هذا الدرس',
                 '${questionsCount(mistakes.length)}. يخرج السؤال من أخطائك بعد إجابتين صحيحتين متتاليتين.',
                 () => go(QuizScreen(title: set.title, items: mistakes)),
               ),
             if (set.cards.isNotEmpty)
-              _Mode(
+              ModeTile(
                 Icons.style,
                 'البطاقات',
                 '${cardsCount(set.cards.length)} لحفظ المصطلحات والأفكار',
                 () => go(CardsScreen(title: set.title, items: [for (final c in set.cards) (set: set, card: c)])),
               ),
             if (set.map != null)
-              _Mode(
+              ModeTile(
                 Icons.account_tree,
                 'الخريطة الذهنية',
                 'الدرس كله في نظرة واحدة، وبطاقات تشرح كل فرع',
@@ -207,14 +207,15 @@ class SetScreen extends StatelessWidget {
   );
 }
 
-class _Mode extends StatelessWidget {
+/// One way to study, as a large row.
+class ModeTile extends StatelessWidget {
   final IconData icon;
   final String title, subtitle;
   final VoidCallback onTap;
 
   /// The one to start with.
   final bool main;
-  const _Mode(this.icon, this.title, this.subtitle, this.onTap, {this.main = false});
+  const ModeTile(this.icon, this.title, this.subtitle, this.onTap, {super.key, this.main = false});
 
   @override
   Widget build(BuildContext context) => Padding(
