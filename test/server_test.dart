@@ -14,7 +14,7 @@ void main() {
     options: const LessonOptions(count: 10),
     files: files,
     text: text,
-    firstPage: 41,
+    pages: const [41, 43],
     url: 'https://server',
     client: MockClient(answer),
   );
@@ -36,7 +36,7 @@ void main() {
       );
     });
     expect(sent, contains('"count":10'));
-    expect(sent, contains('"firstPage":41'));
+    expect(sent, contains('"pages":[41,43]'));
     expect(sent, contains('device-0001'));
     expect(readLesson(body).title, 'الخلية');
   });

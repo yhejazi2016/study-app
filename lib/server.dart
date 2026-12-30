@@ -44,13 +44,14 @@ Future<bool> serverIsOpen({http.Client? client}) async {
 }
 
 /// Sends the material to the server and returns the lesson as JSON for
-/// `readLesson`. Give either [files] (one PDF, or photos) or [text].
+/// `readLesson`. Give either [files] (one PDF, or photos) or [text]. [pages]
+/// are the numbers of the PDF's pages in the student's own file.
 Future<String> makeLesson({
   required String device,
   required LessonOptions options,
   List<Uint8List> files = const [],
   String text = '',
-  int? firstPage,
+  List<int> pages = const [],
   http.Client? client,
   String url = apiUrl,
 }) async {
@@ -66,7 +67,7 @@ Future<String> makeLesson({
       'map': options.map,
       'count': options.count,
       'difficulty': options.difficulty.name,
-      'firstPage': ?firstPage,
+      if (pages.isNotEmpty) 'pages': pages,
     });
   if (text.isNotEmpty) request.fields['text'] = text;
   for (final f in files) {

@@ -18,6 +18,29 @@ void main() {
     expect(fileProblem(utf8.encode('%PDF-1.7\n...')), isNull);
   });
 
+  test('pages before the first lesson of a book are known by their words', () {
+    PageSkip? at(String text, {int page = 3, int of = 120}) => skipByText(text, page: page, pageCount: of);
+    expect(at('المُحْتَوَيات\nالوحدة الأولى'), PageSkip.contents);
+    expect(at('Cells ........ 4\n' * 8, page: 118), PageSkip.contents);
+    expect(at('الوحدة الأولى: البناء الإلكتروني للذرة\nالوحدة الثانية\nاحملتويات'), PageSkip.contents);
+    expect(at('مــقــدمــة\nالحمد لله الذي علم بالقلم'), PageSkip.preface);
+    expect(at('قررت وزارة التربية والتعليم تدريس هذا الكتاب', page: 2), PageSkip.credits);
+    expect(at('الكيمياء\nفريق التأليف', page: 1), PageSkip.cover);
+    expect(at('مقدمة في الخلية', of: 12), isNull, reason: 'a short file opens with its own lesson');
+    expect(at('مقدمة في الخلية', page: 60), isNull);
+    expect(at('الدرس الأول: المناخ وعناصره'), isNull);
+    expect(at(''), isNull, reason: 'a scanned page has no text');
+  });
+
+  test('a frame around nothing is a blank page, and a faint scan is not', () {
+    Uint8List page(int Function(int x, int y) grey) => Uint8List.fromList([
+      for (var y = 0; y < 80; y++)
+        for (var x = 0; x < 60; x++) ...List.filled(4, grey(x, y)),
+    ]);
+    expect(isBlankPicture(page((x, y) => x == 3 || y == 3 ? 0 : 255), 60, 80), isTrue);
+    expect(isBlankPicture(page((x, y) => y == 40 && x > 20 && x < 30 ? 190 : 245), 60, 80), isFalse);
+  });
+
   test('only text is read as text', () {
     expect(readText(utf8.encode('درس الخلية')), 'درس الخلية');
     expect(readText(Uint8List.fromList([0x50, 0x4B, 3, 4, 0, 0])), isNull);
