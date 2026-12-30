@@ -46,10 +46,7 @@ class Question {
 class Flashcard {
   final String id, front, back;
   final String? page;
-
-  /// The idea it branches from, for a card made from the map. Not saved.
-  final String? under;
-  const Flashcard({required this.id, required this.front, required this.back, this.page, this.under});
+  const Flashcard({required this.id, required this.front, required this.back, this.page});
 
   factory Flashcard.fromJson(Map<String, dynamic> j) => Flashcard(
     id: j['id'] as String,
@@ -64,51 +61,44 @@ class Flashcard {
 /// One idea on a mind map, with the ideas that branch from it.
 class MindNode {
   final String label;
+
+  /// A few words beside the label on the map.
   final String? note;
+
+  /// A few sentences that teach the idea. The first lessons were made without.
+  final String? explain;
   final List<MindNode> children;
-  const MindNode(this.label, {this.note, this.children = const []});
+  const MindNode(this.label, {this.note, this.explain, this.children = const []});
 
   factory MindNode.fromJson(Map<String, dynamic> j) => MindNode(
     j['label'] as String,
     note: j['note'] as String?,
+    explain: j['explain'] as String?,
     children: [for (final c in j['children'] as List? ?? const []) MindNode.fromJson(c as Map<String, dynamic>)],
   );
 
   Map<String, dynamic> toJson() => {
     'label': label,
     'note': ?note,
+    'explain': ?explain,
     if (children.isNotEmpty) 'children': [for (final c in children) c.toJson()],
   };
 
   int get count => 1 + children.fold(0, (n, c) => n + c.count);
 }
 
-/// The map as flashcards, one list for the whole map and then one per main
-/// branch: an idea on the front, its note and what branches from it on the
-/// back. Made from the map itself, so they cost nothing and older lessons have
-/// them too. An idea with nothing to recall appears only on its parent's card.
-List<List<Flashcard>> mapCards(StudySet set) {
-  final root = set.map;
-  if (root == null) return const [];
-  // The map never changes, so a place in it names the card for good.
-  List<Flashcard> walk(MindNode n, String place, String? under) => [
-    if (n.note != null || n.children.isNotEmpty)
-      Flashcard(
-        id: '${set.id}/$place',
-        front: n.label,
-        back: [?n.note, for (final c in n.children) '• ${c.label}'].join('\n'),
-        under: under,
-      ),
-    for (final (i, c) in n.children.indexed) ...walk(c, '$place.$i', n.label),
+/// One idea of the map as a card to read. [branch] is its main branch, or -1
+/// for the topic itself, and [under] the idea it comes from.
+typedef MapCard = ({MindNode node, MindNode? under, int branch});
+
+/// The map as cards that explain it, in reading order. An idea with nothing of
+/// its own to say is explained on its parent's card only.
+List<MapCard> mapCards(MindNode root) {
+  List<MapCard> walk(MindNode n, MindNode? under, int branch) => [
+    if (n.explain != null || n.children.isNotEmpty || under == root) (node: n, under: under, branch: branch),
+    for (final (i, c) in n.children.indexed) ...walk(c, n, under == null ? i : branch),
   ];
-  return [
-    walk(
-      MindNode(root.label, note: root.note, children: [for (final c in root.children) MindNode(c.label)]),
-      'map',
-      null,
-    ),
-    for (final (i, c) in root.children.indexed) walk(c, 'map.$i', root.label),
-  ];
+  return walk(root, null, -1);
 }
 
 /// Everything made from one lesson: questions, cards and a mind map.

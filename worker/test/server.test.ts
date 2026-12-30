@@ -14,7 +14,7 @@ const LESSON = {
     { text: 'خيارات مكررة', options: ['ا', 'ا', 'ج', 'د'], answer: 1, explanation: '', page: '' },
   ],
   cards: [{ front: 'و', back: 'ظ', page: '' }],
-  map: [{ id: 1, parent: 0, label: 'مركز', note: '' }, { id: 2, parent: 1, label: 'فرع', note: 'م' }],
+  map: [{ id: 1, parent: 0, label: 'مركز', note: '', explain: '' }, { id: 2, parent: 1, label: 'فرع', note: 'م', explain: 'توضيح' }],
 };
 
 const model = {} as FakeModel;
@@ -60,7 +60,7 @@ test('makes a lesson and counts its real cost', async () => {
   assert.equal(headers.get('Access-Control-Allow-Origin'), ORIGIN);
   assert.equal(body.title, 'الخلية');
   assert.equal(body.questions.length, 1, 'a question with repeated options is dropped');
-  assert.deepEqual(body.map, { label: 'مركز', note: '', children: [{ label: 'فرع', note: 'م', children: [] }] });
+  assert.deepEqual(body.map, { label: 'مركز', note: '', explain: '', children: [{ label: 'فرع', note: 'م', explain: 'توضيح', children: [] }] });
   // 40,000 x $0.10 + 10,000 x $0.50 per million
   assert.equal(spent(), 9000);
   assert.deepEqual({ ...(db.prepare('SELECT kind, input_tokens, output_tokens, micro, result FROM lessons').get() as any) }, {
