@@ -21,6 +21,7 @@ dependencies:
   pdfrx: ^3.9.1
   http: ^1.7.0
   image: ^4.15.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -30,6 +31,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - web/icons/Icon-192.png
   fonts:
     - family: IBMPlexSansArabic
       fonts:

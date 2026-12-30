@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_app/config.dart';
 import 'package:study_app/models.dart';
+import 'package:study_app/screens/home_screen.dart';
 import 'package:study_app/screens/quiz_screen.dart';
 import 'package:study_app/screens/set_screen.dart';
 import 'package:study_app/store.dart';
@@ -71,5 +73,16 @@ void main() {
     expect(find.byType(QuizScreen), findsOneWidget);
     // Letters and sides follow the question's language.
     expect(tester.getCenter(find.text('A')).dx, lessThan(tester.getCenter(find.text('a name')).dx));
+  });
+
+  testWidgets('the home screen leads to the app and its developer', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await Store.instance.init();
+    await show(tester, const HomeScreen());
+    await tester.tap(find.byTooltip('عن التطبيق'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text(developerWhatsApp), 200);
+    expect(find.text(developerName), findsOneWidget);
+    expect(find.text(developerEmail), findsOneWidget);
   });
 }

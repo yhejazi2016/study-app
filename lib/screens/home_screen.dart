@@ -4,6 +4,7 @@ import '../config.dart';
 import '../models.dart';
 import '../store.dart';
 import '../ui.dart';
+import 'about_screen.dart';
 import 'cards_screen.dart';
 import 'mistakes_view.dart';
 import 'new_set_screen.dart';
@@ -28,7 +29,16 @@ class _HomeScreenState extends State<HomeScreen> {
       final store = Store.instance;
       final mistakes = store.mistakes.length + store.cardMistakes.length;
       return Scaffold(
-        appBar: AppBar(title: Text(_tab == 0 ? appName : 'أخطائي')),
+        appBar: AppBar(
+          title: Text(_tab == 0 ? appName : 'أخطائي'),
+          actions: [
+            IconButton(
+              tooltip: 'عن التطبيق',
+              icon: const Icon(Icons.info_outline),
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AboutScreen())),
+            ),
+          ],
+        ),
         floatingActionButton: _tab == 0 && store.sets.isNotEmpty
             ? FloatingActionButton.extended(onPressed: _new, icon: const Icon(Icons.add), label: const Text('درس جديد'))
             : null,
